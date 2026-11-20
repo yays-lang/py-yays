@@ -1,0 +1,228 @@
+# pyJAML API Reference
+
+The public API of pyJAML: functions, classes, keyword arguments, exceptions,
+warnings and log records, and how each relates to PyYAML. For a task-oriented
+guide, see [USAGE.md](USAGE.md); for the internals, [ARCHITECTURE.md](ARCHITECTURE.md).
+
+**Status: planned.** There is no code yet. Items marked **Proposed** are
+suggestions waiting to be confirmed, and **Undecided** items are open. Both are
+tracked in `jaml-project/pyJAML/TODO.md`.
+
+**Import name.** The package's import name is not chosen yet. This document
+writes it as `yaml`, which is how code switching from PyYAML would import it
+(`import <package> as yaml`).
+
+## At a glance
+
+| PyYAML | pyJAML |
+|--------|--------|
+| `safe_load`, `load`, `full_load`, `unsafe_load` and their `*_all` forms | Supported. All load JAML the same way. |
+| `safe_dump`, `dump` and their `*_all` forms | Supported, with the keyword differences below. |
+| Loader and Dumper classes, including the `C*` names | Supported (**Proposed**: all variants behave the same). |
+| Exception classes | Same names and hierarchy. |
+| `add_implicit_resolver`, `add_path_resolver` | Not supported. |
+| `add_constructor`, `add_representer` and their `multi` forms | **Undecided** (Phase 2). |
+| `YAMLObject` | Not supported. |
+| `scan`, `parse`, `compose`, `emit`, `serialize` | **Undecided** (Phase 2). |
+| — | New: `CastWarning`, `SurrogatePairWarning`, the `allow_surrogate_pairs`, `mode` and `quote_typed_strings` keywords. |
+
+## Loading
+
+### `safe_load(stream, *, allow_surrogate_pairs=True)`
+
+Parses one JAML document and returns it as Python data.
+
+- **stream**: a `str`, `bytes` (UTF-8, with or without a byte order mark), or a
+  file object opened in text or binary mode.
+- **allow_surrogate_pairs** (**Proposed** name): if `False`, a `\u` surrogate
+  pair in a double-quoted scalar is an error instead of a reported character
+  (SPEC §11.5).
+- **Returns** `dict` (keys in document order), `list`, `str` or `None`, nested.
+  Every scalar is a `str` except null (`null`, `Null`, `NULL`, `~` or empty, when
+  plain and not a key), which is `None`. Keys are always `str`.
+- **Raises** a `YAMLError` subclass if the input is not a JAML document. No data
+  is returned in that case.
+- **Warns** `CastWarning` once if any scalar would have been a boolean, integer or
+  float in YAML 1.2, and `SurrogatePairWarning` once if any surrogate pair was
+  combined. Each one is also logged (see [Logging](#logging)).
+
+### `load(stream, Loader, *, allow_surrogate_pairs=True)`
+
+As `safe_load`. `Loader` is required, as in PyYAML 6. Every Loader class loads
+JAML the same way (**Proposed**), because a JAML document has nothing unsafe to
+construct.
+
+### `full_load(stream)`, `unsafe_load(stream)`
+
+The same as `safe_load` (**Proposed**). They exist so existing code keeps working.
+
+### `safe_load_all`, `load_all`, `full_load_all`, `unsafe_load_all`
+
+Return a generator, as in PyYAML. A JAML stream holds exactly one document, so it
+yields exactly one value. A stream with more than one document is an error.
+
+## Dumping
+
+### `safe_dump(data, stream=None, **kwds)`
+
+Writes `data` as one JAML document.
+
+- **Returns** a `str` if `stream` is `None` and no `encoding` is given, `bytes` if
+  `encoding` is given, or `None` after writing to `stream`.
+- **Raises** `RepresenterError` for input that cannot be written (see below), and
+  `ValueError` (**Proposed**) for keyword values JAML cannot honor.
+- **Warns** `CastWarning` once if any value or key was cast, and logs each cast.
+
+### `dump(data, stream=None, Dumper=Dumper, **kwds)`
+
+As `safe_dump`. Every Dumper class writes JAML the same way (**Proposed**).
+
+### `safe_dump_all(documents, stream=None, **kwds)`, `dump_all(...)`
+
+`documents` must hold exactly one item, since a JAML stream holds exactly one
+document. Any other number raises `ValueError` (**Proposed**).
+
+### Accepted data
+
+| Python type | Written as | Cast reported |
+|-------------|------------|---------------|
+| `str` | string | no |
+| `int` | its decimal string, e.g. `8080` | yes |
+| `float` | `repr(value)`, e.g. `3.14`, `1e+100`, `nan`, `inf`, `-inf` | yes |
+| `bool` | `true` or `false` | yes |
+| `None` | `null` | no |
+| `dict` | mapping | no |
+| `list`, `tuple` | sequence | no |
+
+- Mapping keys may be `str`, `int`, `float` or `bool`. Non-string keys are cast
+  and reported like values. Other keys, including `None`, raise
+  `RepresenterError`, and so do two keys that are equal after casting (`1` and
+  `"1"`).
+- Any other type (`Decimal`, `datetime`, `bytes`, `set`, custom classes, ...)
+  raises `RepresenterError`. Whether subclasses of the types above are accepted
+  (`OrderedDict`, `IntEnum`, ...) is **Undecided**.
+- Reference cycles raise `RepresenterError`. A list or dict that appears more than
+  once is written each time it appears; anchors and aliases are never written.
+- Strings that contain unpaired surrogates raise `RepresenterError`.
+- A key whose written form is longer than 1024 characters raises
+  `RepresenterError` (SPEC §12.4 rule 6).
+
+### Keyword arguments
+
+PyYAML's keywords, with pyJAML's treatment:
+
+| Keyword | PyYAML default | pyJAML |
+|---------|----------------|--------|
+| `default_flow_style` | `False` | jaml mode: as PyYAML. `True` writes flow style throughout; `None` writes flow style for collections that hold only scalars. |
+| `default_style` | `None` | jaml mode: the preferred scalar style (`'"'`, `"'"`, `'|'`, `'>'`), used where it represents the string exactly. |
+| `canonical` | `None` | Only `None` or `False`. PyYAML's canonical form uses tags and explicit keys. |
+| `indent` | `None` (2) | jaml mode: block indentation, as PyYAML. json mode: **Proposed**, as `json.dumps` (`None` writes one line). |
+| `width` | `None` (80) | Accepted. JAML scalars are single-line, so long scalars are never folded across lines as PyYAML does; only flow collections wrap. |
+| `allow_unicode` | `None` (false) | jaml mode: as PyYAML; when false, non-ASCII characters are escaped (`\xE9`, `\U0001F600`). json mode: BMP characters as `\uHHHH`; characters above U+FFFF are **Undecided**, since JSON can only escape them as surrogate pairs, which SPEC §12.6 rule 5 forbids. |
+| `line_break` | `None` | Only `None` or `"\n"`. JAML output uses LF (SPEC §4.3). |
+| `encoding` | `None` | `None` or `"utf-8"`. JAML is UTF-8 only (SPEC §4.1). |
+| `explicit_start` | `None` | jaml mode: writes `---`. Not allowed in json mode. |
+| `explicit_end` | `None` | jaml mode: writes `...`. Not allowed in json mode. |
+| `version` | `None` | Only `None`. JAML has no directives (SPEC §6.3). |
+| `tags` | `None` | Only `None` or empty. |
+| `sort_keys` | `True` | Default **Undecided**: PyYAML sorts keys, SPEC §3.3 prefers input order. Keys are sorted after casting. |
+
+pyJAML's own keywords:
+
+| Keyword | Default | Meaning |
+|---------|---------|---------|
+| `mode` (**Proposed** name) | `"jaml"` | `"jaml"` or `"json"` (SPEC §12.5, §12.6). The values follow the spec's mode names. |
+| `quote_typed_strings` (**Proposed** name) | `False` | jaml mode: quote strings that YAML 1.2 would read as a boolean, integer or float (`"8080"`, `"true"`), so other YAML tools read them as strings too (SPEC §12.5 rule 4). json mode always quotes them. |
+
+Values outside these limits raise `ValueError` (**Proposed**).
+
+## Loader and Dumper classes
+
+| Classes | pyJAML |
+|---------|--------|
+| `BaseLoader`, `SafeLoader`, `FullLoader`, `Loader`, `UnsafeLoader` | All load JAML the same way (**Proposed**). Constructor: `Loader(stream, *, allow_surrogate_pairs=True)`; methods `get_single_data()` and `dispose()`. Unlike PyYAML's `BaseLoader`, which loads null as the string `"null"` or `""`, pyJAML's loads it as `None`. |
+| `BaseDumper`, `SafeDumper`, `Dumper` | All write JAML the same way (**Proposed**). Constructor: `Dumper(stream, **kwds)`, with the keywords above. |
+| `CBaseLoader`, `CSafeLoader`, `CFullLoader`, `CLoader`, `CUnsafeLoader`, `CBaseDumper`, `CSafeDumper`, `CDumper` | Aliases of the classes above, so `from yaml import CSafeLoader` keeps working (**Proposed**). pyJAML has no C extension, and `__with_libyaml__` is `False`. |
+
+## Exceptions
+
+The same names and hierarchy as PyYAML, so existing `except` clauses work:
+
+```text
+YAMLError
+├── MarkedYAMLError          problem, problem_mark, context, context_mark, note
+│   ├── ScannerError
+│   ├── ParserError
+│   ├── ComposerError
+│   └── ConstructorError
+├── ReaderError
+├── RepresenterError
+├── EmitterError
+├── SerializerError
+└── ResolverError
+```
+
+- **Load:** encoding and character errors raise `ReaderError`. Other errors raise
+  a `MarkedYAMLError` subclass; which subclass for which error is **Undecided**,
+  so catch `YAMLError` or `MarkedYAMLError`. Messages say which rule was broken.
+- **Dump:** input that cannot be written raises `RepresenterError`.
+- `Mark` has PyYAML's attributes (`name`, `index`, `line`, `column`, `buffer`,
+  `pointer`). `line` and `column` are 0-based, as in PyYAML; messages show them
+  1-based.
+
+## Warnings
+
+| Class | Issued |
+|-------|--------|
+| `CastWarning(UserWarning)` | Once per load or dump call that casts at least one value or key. |
+| `SurrogatePairWarning(UserWarning)` (**Proposed** name) | Once per load call that combines at least one surrogate pair. |
+
+Both are attributed to the line that called pyJAML. They can be filtered or
+turned into errors with the `warnings` module; as an error, the call stops at the
+first cast or pair. The message text is not part of the API.
+
+## Logging
+
+Every cast and every surrogate pair is logged at `INFO` on the package's logger,
+which is named after the package (**Undecided**, with the package name). The
+message is for people and may change. The details are attributes of the log
+record (**Proposed** names):
+
+- `record.cast`, for a cast:
+  - `direction`: `"load"` or `"dump"`;
+  - `position`: `(line, column)`, 1-based, columns counted in code points (load);
+  - `path`: a tuple of the keys and indexes from the root, e.g.
+    `("servers", 0, "port")`; for a cast key, the path of its mapping (dump);
+  - `is_key`: whether a key (rather than a value) was cast;
+  - `value`: the scalar text (load) or the original Python value (dump);
+  - `type`: the type the core schema would have given it, `"bool"`, `"int"`,
+    `"float"` or `"null"` (load), or the original Python type (dump).
+- `record.surrogate_pair`, for a surrogate pair:
+  - `position`: of the first `\u`, as above;
+  - `escape`: the escape text as written, e.g. `\ud83d\ude00`;
+  - `code_point`: the resulting code point, e.g. `0x1F600`.
+
+## Not supported
+
+| PyYAML | Why |
+|--------|-----|
+| `add_implicit_resolver`, `add_path_resolver` | Resolving scalars to other types is what JAML rules out (SPEC §11.1). They raise an error. |
+| `YAMLObject` | It works through tags, which JAML does not have. Instances are refused on dump like any other unknown type. |
+| `add_constructor`, `add_multi_constructor` | **Undecided** (Phase 2). Constructors for custom tags could never run, since JAML has no tags; constructors for standard tags would bring back typed scalars. |
+| `add_representer`, `add_multi_representer` | **Undecided** (Phase 2). |
+| `scan`, `parse`, `compose`, `compose_all`, `emit`, `serialize`, `serialize_all`, and the `tokens`, `events` and `nodes` modules | **Undecided** (Phase 2). pyJAML's parser does not produce PyYAML's tokens or events (ARCHITECTURE.md). |
+
+## ruamel.yaml
+
+Phase 2. The plan is the common `YAML` object surface: `YAML(typ=..., pure=...)`
+with `load`, `load_all`, `dump(data, stream)` and `dump_all`, and the usual
+settings (`indent()`, `width`, `default_flow_style`, `explicit_start`,
+`allow_unicode`). Whether `typ="rt"` keeps comments through a load and dump is
+**Undecided**.
+
+## Module attributes
+
+- `__version__`: pyJAML's version.
+- `__with_libyaml__`: always `False`.
+
+Supported Python versions are **Undecided**.

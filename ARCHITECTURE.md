@@ -1,0 +1,169 @@
+# pyJAML Architecture
+
+How pyJAML is put together, for contributors. [API.md](API.md) describes what
+users see, [DESIGN.md](DESIGN.md) why it behaves that way, and the specification
+(`SPEC.md` in the `jaml-spec` repository) what the format is.
+
+**Status: proposed.** There is no code yet. This is the planned structure, to be
+confirmed (see `jaml-project/pyJAML/TODO.md`) and kept current as code lands.
+
+## Overview
+
+```text
+load:  str / bytes / file ─▶ Reader ─▶ Parser ─▶ nodes ─▶ Constructor ─▶ dict, list, str, None
+                               │          │                    │
+                               └──────────┴─── Reporter ───────┘ ─▶ warnings, logging
+                                                   │
+dump:  dict, list, ... ─▶ Representer ─▶ nodes ─▶ Emitter ─▶ str / bytes / file
+```
+
+Each call to a public function creates a **context** that holds the call's options
+and its **Reporter**, and passes it through the stages. Nothing is kept in global
+state, so concurrent calls do not affect each other, and "one warning per call"
+(SPEC §11.3) falls out of the design.
+
+## Principles
+
+pyJAML follows the processing model in `IMPLEMENTING.md` in the `jaml-spec`
+repository, and its advice on positions, reporting and pitfalls. This document
+covers how pyJAML realizes it in Python. In particular:
+
+- **One home for each spec rule.** The scalar rules that both directions depend on
+  (which strings can be plain scalars where, which load as null, which are casts;
+  IMPLEMENTING.md, "Share the scalar rules") live in one module, `schema`. The
+  emitter asks the same functions the loader uses, so the dumper cannot write
+  something that loads back differently (SPEC §12.4 rule 2).
+- **Positions everywhere.** Every node records where it starts: 1-based line and
+  column, counted in code points (SPEC §11.3). Errors and reports cite it.
+- **Errors, not repairs.** Input outside the subset raises an exception at the
+  first problem. Nothing is returned for a rejected document (SPEC §11.4).
+- **Messages name the rule.** Each error says which rule was broken, with its spec
+  section where that helps (SPEC §11.4 rule 2).
+
+## Load pipeline
+
+1. **Input.** `str`, `bytes` and text or binary file objects are accepted, as in
+   PyYAML. Bytes are decoded as strict UTF-8. A UTF-8 byte order mark is skipped;
+   UTF-16 and UTF-32 byte order marks are refused (SPEC §4.1).
+2. **Reader.** Checks every character (SPEC §4.2, a byte order mark only at the
+   start, no lone CR), splits the text into lines on LF and CRLF, and tracks
+   positions. It splits lines itself: `str.splitlines()` also splits on U+0085,
+   U+2028 and other characters that are content in JAML.
+3. **Parser.** A hand-written recursive-descent parser over those lines, following
+   the grammar in SPEC Appendix A: block mappings and sequences by indentation,
+   flow collections, the three single-line scalar styles and block scalars. It
+   builds the node tree and decodes escapes in double-quoted scalars, including
+   surrogate pairs, which it reports (or rejects, with `allow_surrogate_pairs=False`)
+   because it knows their position. It recognizes the constructs JAML excludes
+   (anchors, tags, `?` keys, directives, ...) so it can say what is not permitted
+   rather than reporting a generic syntax error.
+4. **Nodes.** Internal types: `MappingNode`, `SequenceNode` and `ScalarNode`
+   (text, style, position). They are not PyYAML's `yaml.nodes`; whether to expose
+   PyYAML's `compose()` API is undecided.
+5. **Constructor.** Walks the nodes and builds Python data. A plain scalar that is
+   not a key and matches the null pattern becomes `None`; every other scalar
+   becomes `str`. It reports casts (plain scalars, and plain keys, that the core
+   schema would type, SPEC §11.2) and rejects duplicate keys (SPEC §3.2), citing
+   the second key's position.
+
+**Why not PyYAML's scanner, parser and composer?** JAML's grammar is small: no
+tags, anchors, explicit keys, directives or multi-line flow scalars. A direct
+parser is easier to audit (DESIGN.md goal: strict input), gives specific messages
+for excluded YAML features, and avoids building token and event streams that
+JAML does not need. The cost is that PyYAML's low-level APIs (`scan`, `parse`,
+`compose`, `emit`, `serialize`) have no natural equivalent; see API.md.
+
+## Dump pipeline
+
+1. **Representer.** Walks the input and builds nodes:
+   - Dispatches on type, checking `bool` before `int` (SPEC §12.1 rule 6). Other
+     types raise `RepresenterError`. Whether subclasses are accepted is undecided.
+   - Casts `int`, `float` and `bool` values and keys (SPEC §12.2) and reports each
+     cast with its path from the root.
+   - Casts each mapping's keys first and refuses collisions, naming both keys
+     (SPEC §12.1 rule 4).
+   - Keeps a stack of the containers being visited (by `id()`) to refuse cycles
+     (SPEC §12.1 rule 7). A container reached again by another path is simply
+     written again, as a copy.
+   - Refuses strings with unpaired surrogates (SPEC §12.4 rule 9).
+2. **Emitter.** Writes the nodes in the chosen mode:
+   - **jaml mode** (SPEC §12.5): block style for non-empty collections unless the
+     caller asks for flow style, `{}` and `[]` when empty. For each scalar, the
+     first style that represents it exactly, in PyYAML's order of preference:
+     plain, single-quoted, double-quoted with escapes; literal block scalars for
+     multi-line values where SPEC §9.4 can represent them exactly. Typed-looking
+     strings are quoted when the caller asks.
+   - **json mode** (SPEC §12.6): a JSON text, with every scalar except null as a
+     JSON string and only the escapes JSON and YAML share.
+   - In both: escapes characters that are not allowed raw (SPEC §12.4 rule 5,
+     rule 10), refuses keys over 1024 characters once their written form is known
+     (rule 6), and writes LF line breaks.
+3. **Output.** Builds a `str`, then returns it, encodes it as UTF-8, or writes it
+   to the stream.
+
+## Reporting
+
+A `Reporter` belongs to one call. It has one method per kind of report: casts and
+surrogate pairs.
+
+- The first report of each kind calls `warnings.warn` with `CastWarning` or
+  `SurrogatePairWarning`, attributed to the caller's line (using
+  `skip_file_prefixes` if the minimum Python version allows it, otherwise a
+  computed `stacklevel`).
+- Every report emits one INFO record on the package logger. The structured
+  details go in the record's `extra` attributes (see API.md), so handlers do not
+  need to parse the message.
+- Reports are made as they are found. A document rejected later in the same call
+  may therefore already have produced a warning and records, but no data is
+  returned. If the caller's warning filter turns the warning into an error, the
+  call stops at the first cast.
+
+## Errors
+
+The `error` module mirrors PyYAML's exception names and hierarchy (`YAMLError`,
+`MarkedYAMLError`, `ReaderError`, `ScannerError`, `ParserError`, ...), so existing
+`except` clauses keep working. `Mark` keeps PyYAML's 0-based `line` and `column`
+attributes for compatibility; messages show them 1-based, as PyYAML does.
+
+## Compatibility layers
+
+The PyYAML module functions, the Loader and Dumper classes and, in Phase 2,
+the ruamel.yaml-style `YAML` class are thin wrappers around one core load
+function and one core dump function. Behavior lives in the core, never in a
+wrapper.
+
+## Module layout
+
+Proposed. The package name waits for the final project name.
+
+```text
+<package>/
+    __init__.py       public API: PyYAML-compatible functions and re-exports
+    error.py          YAMLError hierarchy, Mark
+    reporting.py      CastWarning, SurrogatePairWarning, Reporter, logger
+    reader.py         decoding, character checks, lines and positions
+    parser.py         recursive-descent parser, escapes, surrogate pairs
+    nodes.py          internal node types
+    schema.py         null and cast patterns, plain-scalar rules (shared)
+    constructor.py    nodes → Python data, casts, duplicate keys
+    representer.py    Python data → nodes, casts, cycles, key collisions
+    emitter.py        nodes → text, jaml and json modes
+    loader.py         PyYAML-compatible Loader classes
+    dumper.py         PyYAML-compatible Dumper classes
+    ruamel_compat.py  ruamel.yaml-style YAML class (Phase 2)
+```
+
+Every source file starts with `# SPDX-License-Identifier: LGPL-3.0-or-later`.
+
+## Testing
+
+- Tests are grouped by spec section, and each one cites the rule it checks
+  (`SPEC §8.2 rule 4`), so they can later be matched against the shared
+  conformance suite.
+- Round trip: dumping and loading any accepted input gives the input with casts
+  applied, in both output modes.
+- Comparison with PyYAML: for documents that avoid the differences listed in
+  SPEC §2.4, pyJAML and PyYAML give the same nesting and the same sequence
+  lengths.
+- Reporting: exactly one warning per call and one record per cast or pair.
+- The test framework is not chosen yet.

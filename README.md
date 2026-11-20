@@ -17,8 +17,19 @@ reports every such value with a `CastWarning` and a log record, so none goes
 unnoticed.
 
 Documents outside the JAML subset (anchors, tags, multiple documents, ...) are
-rejected, and the dumper accepts fewer types. [DESIGN.md](DESIGN.md) lists every
-difference and describes pyJAML's design.
+rejected, and the dumper accepts fewer types. [USAGE.md](USAGE.md#migrating-from-pyyaml)
+lists every difference.
+
+## Documentation
+
+| Document | Contents |
+|----------|----------|
+| [USAGE.md](USAGE.md) | Guide: loading, dumping, casts, JSON, migrating from PyYAML. |
+| [API.md](API.md) | Reference: public functions, classes, keywords, exceptions, warnings, log records. |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Internals, for contributors: pipeline, modules, where each rule is enforced. |
+| [DESIGN.md](DESIGN.md) | Goals, decisions and their reasons, implementation-defined behavior. |
+
+All of them describe planned behavior until the first release.
 
 ## License
 
