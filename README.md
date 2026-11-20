@@ -1,7 +1,24 @@
 # pyJAML
 
 Python implementation of JAML, intended as a drop-in replacement for PyYAML and
-ruamel.yaml.
+ruamel.yaml. JAML is the strict subset of YAML 1.2 that lines up with JSON, plus
+end-of-line comments. Its specification is in the `jaml-spec` repository.
+
+## Status
+
+In development: there is no code and no release yet, so no versions are supported.
+
+## Differences from PyYAML
+
+**Every scalar loads as a string, except null.** `port: 8080` loads as
+`{'port': '8080'}`, and `enabled: true` as `{'enabled': 'true'}`. Code that
+expects `int`, `float` or `bool` from a load has to convert values itself. pyJAML
+reports every such value with a `CastWarning` and a log record, so none goes
+unnoticed.
+
+Documents outside the JAML subset (anchors, tags, multiple documents, ...) are
+rejected, and the dumper accepts fewer types. [DESIGN.md](DESIGN.md) lists every
+difference and describes pyJAML's design.
 
 ## License
 
