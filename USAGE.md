@@ -225,5 +225,8 @@ The differences in one place:
 ## Migrating from ruamel.yaml
 
 Planned for Phase 2: the common `YAML()` object, `yaml.load(stream)` and
-`yaml.dump(data, stream)`. Whether comments survive a load and dump is not decided
+`yaml.dump(data, stream)`. Output follows PyYAML's defaults rather than
+ruamel.yaml's: non-ASCII characters are escaped unless `allow_unicode` is set, and
+strings such as `8080` are written plain. Pass `quote_typed_strings=True` to quote
+them as ruamel.yaml does. Whether comments survive a load and dump is not decided
 yet.

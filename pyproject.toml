@@ -22,8 +22,8 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-# PyYAML is used only to cross-check output in the tests.
-test = ["pytest>=8", "pyyaml>=6"]
+# PyYAML and ruamel.yaml are used only to cross-check behavior in the tests.
+test = ["pytest>=8", "pyyaml>=6", "ruamel.yaml>=0.18"]
 lint = ["ruff>=0.6"]
 
 [tool.hatch.version]

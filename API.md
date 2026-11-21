@@ -222,7 +222,9 @@ record (**Proposed** names):
 Phase 2. The plan is the common `YAML` object surface: `YAML(typ=..., pure=...)`
 with `load`, `load_all`, `dump(data, stream)` and `dump_all`, and the usual
 settings (`indent()`, `width`, `default_flow_style`, `explicit_start`,
-`allow_unicode`). Whether `typ="rt"` keeps comments through a load and dump is
+`allow_unicode`). Its defaults are those of `safe_dump`, not ruamel.yaml's
+(DESIGN.md); `quote_typed_strings=True` quotes typed-looking strings as
+ruamel.yaml does. Whether `typ="rt"` keeps comments through a load and dump is
 **Undecided**.
 
 ## Module attributes

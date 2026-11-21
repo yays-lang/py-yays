@@ -181,3 +181,8 @@ Every source file starts with `# SPDX-License-Identifier: LGPL-3.0-or-later`.
   trip uses seeded random data built from awkward strings, in both modes and
   with several options, and checks json-mode output with `json.loads`. The
   `>>>` examples in USAGE.md run as doctests.
+- Reference parsers: dumper output is loaded with PyYAML's `BaseLoader` (YAML
+  1.1) and composed with ruamel.yaml's pure-Python parser (YAML 1.2), and a
+  corpus of valid documents is compared with ruamel.yaml node by node
+  (`tests/test_ruamel.py`, which also lists ruamel.yaml's known deviations).
+  Both are optional test dependencies; their tests are skipped without them.
