@@ -1,11 +1,11 @@
-# pyYAYS Architecture
+# py-yays Architecture
 
-How pyYAYS is put together, for contributors. [API.md](API.md) describes what
+How py-yays is put together, for contributors. [API.md](API.md) describes what
 users see, [DESIGN.md](DESIGN.md) why it behaves that way, and the specification
 (`SPEC.md` in the `yays-spec` repository) what the format is.
 
 **Status: proposed.** There is no code yet. This is the planned structure, to be
-confirmed (see `yays-project/pyYAYS/TODO.md`) and kept current as code lands.
+confirmed (see `yays-project/py-yays/TODO.md`) and kept current as code lands.
 
 ## Overview
 
@@ -24,9 +24,9 @@ state, so concurrent calls do not affect each other, and "one warning per call"
 
 ## Principles
 
-pyYAYS follows the processing model in `IMPLEMENTING.md` in the `yays-spec`
+py-yays follows the processing model in `IMPLEMENTING.md` in the `yays-spec`
 repository, and its advice on positions, reporting and pitfalls. This document
-covers how pyYAYS realizes it in Python. In particular:
+covers how py-yays realizes it in Python. In particular:
 
 - **One home for each spec rule.** The scalar rules that both directions depend on
   (which strings can be plain scalars where, which load as null, which are casts;
@@ -134,10 +134,10 @@ wrapper.
 
 ## Module layout
 
-Proposed. The package name waits for the final project name.
+Proposed. The import package is `yays`.
 
 ```text
-<package>/
+yays/
     __init__.py       public API: PyYAML-compatible functions and re-exports
     error.py          YAMLError hierarchy, Mark
     reporting.py      CastWarning, SurrogatePairWarning, Reporter, logger
@@ -163,7 +163,7 @@ Every source file starts with `# SPDX-License-Identifier: LGPL-3.0-or-later`.
 - Round trip: dumping and loading any accepted input gives the input with casts
   applied, in both output modes.
 - Comparison with PyYAML: for documents that avoid the differences listed in
-  SPEC §2.4, pyYAYS and PyYAML give the same nesting and the same sequence
+  SPEC §2.4, py-yays and PyYAML give the same nesting and the same sequence
   lengths.
 - Reporting: exactly one warning per call and one record per cast or pair.
 - The test framework is not chosen yet.

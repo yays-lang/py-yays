@@ -1,15 +1,14 @@
-# Using pyYAYS
+# Using py-yays
 
-A guide to loading and dumping YAYS with pyYAYS, and to moving existing PyYAML
+A guide to loading and dumping YAYS with py-yays, and to moving existing PyYAML
 code over. [API.md](API.md) is the full reference.
 
 **Status: planned.** There is no code yet, so these examples show the intended
 behavior. Names marked **Proposed** in API.md may still change, and warning and
 error messages are illustrative.
 
-**Import name.** The package's import name is not chosen yet. The examples call
-it `yaml`, the way code switching from PyYAML would import it
-(`import <package> as yaml`).
+**Import name.** The import package is `yays`. The examples call it `yaml`,
+the way code switching from PyYAML would import it (`import yays as yaml`).
 
 ## Loading
 
@@ -26,7 +25,7 @@ it `yaml`, the way code switching from PyYAML would import it
 
 Every scalar is a string, except null: `timeout:` with no value, and plain `null`
 or `~`, load as `None`. `8080` is the string `"8080"`, and `false` is the string
-`"false"`. pyYAYS never guesses whether something is a number, a boolean or a
+`"false"`. py-yays never guesses whether something is a number, a boolean or a
 date: the document can't change what type your program gets.
 
 Because YAML would have read `8080` and `false` as an integer and a boolean, this
@@ -74,14 +73,14 @@ Catch `yaml.YAMLError` to handle all of them.
 
 ## Casts
 
-A **cast** is a value whose type changes between YAML and pyYAYS:
+A **cast** is a value whose type changes between YAML and py-yays:
 
 - on load, a plain scalar that YAML 1.2 would read as a boolean, integer or float
   (`8080`, `3.14`, `true`), or a plain key it would read as any non-string
   (`200:`, `null:`);
 - on dump, an `int`, `float` or `bool` value or key written as a string.
 
-pyYAYS reports casts in two ways:
+py-yays reports casts in two ways:
 
 - one `CastWarning` per call, through Python's `warnings` module;
 - one log record per cast at `INFO`, with its position (on load) or its path
@@ -113,8 +112,8 @@ set of configuration files.
 
 ### Avoiding casts in files
 
-Quoting a value doesn't change what pyYAYS loads, but it states that the value is
-a string. pyYAYS doesn't report it, and other YAML tools read it as a string too:
+Quoting a value doesn't change what py-yays loads, but it states that the value is
+a string. py-yays doesn't report it, and other YAML tools read it as a string too:
 
 ```yaml
 port: "8080"        # a string everywhere, not reported
@@ -183,7 +182,7 @@ JSON texts that are not YAYS documents (duplicate keys, keys over 1024
 characters, a few raw control characters, ...) are listed in SPEC §2.3.
 
 Python's `json.dumps` writes characters such as emoji as surrogate pairs
-(`"\ud83d\ude00"`) unless given `ensure_ascii=False`. pyYAYS combines a pair into
+(`"\ud83d\ude00"`) unless given `ensure_ascii=False`. py-yays combines a pair into
 the character it stands for and issues a `SurrogatePairWarning`, because other
 YAML tools disagree about these escapes. To refuse them instead (the keyword name
 is **Proposed**):
@@ -194,7 +193,7 @@ yaml.safe_load(text, allow_surrogate_pairs=False)
 
 ## Migrating from PyYAML
 
-1. **Change the import.** `import yaml` becomes `import <package> as yaml`. The
+1. **Change the import.** `import yaml` becomes `import yays as yaml`. The
    function, class and exception names stay the same.
 2. **Find the typed values your code uses.** Run your tests with INFO logging on:
    every cast is logged with its position, which points at the values your code
@@ -206,7 +205,7 @@ yaml.safe_load(text, allow_surrogate_pairs=False)
 
 The differences in one place:
 
-| Area | PyYAML | pyYAYS |
+| Area | PyYAML | py-yays |
 |------|--------|--------|
 | `8080`, `3.14`, `true` | `int`, `float`, `bool` | `str`, reported as a cast |
 | YAML 1.1 forms: `yes`, `on`, `0777`, `2026-11-20` | `True`, `True`, `511`, `date` | `str` (`0777` is also reported as a cast) |

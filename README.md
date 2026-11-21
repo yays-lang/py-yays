@@ -1,4 +1,4 @@
-# pyYAYS
+# py-yays
 
 Python implementation of YAYS (pronounced *yays*, rhymes with *days*), intended as a drop-in replacement for PyYAML and
 ruamel.yaml. YAYS is the strict subset of YAML 1.2 that lines up with JSON, plus
@@ -12,7 +12,7 @@ In development: there is no code and no release yet, so no versions are supporte
 
 **Every scalar loads as a string, except null.** `port: 8080` loads as
 `{'port': '8080'}`, and `enabled: true` as `{'enabled': 'true'}`. Code that
-expects `int`, `float` or `bool` from a load has to convert values itself. pyYAYS
+expects `int`, `float` or `bool` from a load has to convert values itself. py-yays
 reports every such value with a `CastWarning` and a log record, so none goes
 unnoticed.
 
@@ -35,15 +35,15 @@ All of them describe planned behavior until the first release.
 
 Copyright (C) 2026 K. Joni Harker
 
-pyYAYS is free software: you can redistribute it and/or modify it under the
+py-yays is free software: you can redistribute it and/or modify it under the
 terms of the GNU Lesser General Public License as published by the Free Software
 Foundation, either version 3 of the License, or (at your option) any later
 version.
 
-pyYAYS is distributed in the hope that it will be useful, but WITHOUT ANY
+py-yays is distributed in the hope that it will be useful, but WITHOUT ANY
 WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
 PARTICULAR PURPOSE. See the GNU Lesser General Public License for more details.
 
 You should have received a copy of the GNU Lesser General Public License along
-with pyYAYS (see `COPYING.LESSER` and `COPYING`). If not, see
+with py-yays (see `COPYING.LESSER` and `COPYING`). If not, see
 <https://www.gnu.org/licenses/>.

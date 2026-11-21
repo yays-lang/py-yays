@@ -1,20 +1,20 @@
-# pyYAYS API Reference
+# py-yays API Reference
 
-The public API of pyYAYS: functions, classes, keyword arguments, exceptions,
+The public API of py-yays: functions, classes, keyword arguments, exceptions,
 warnings and log records, and how each relates to PyYAML. For a task-oriented
 guide, see [USAGE.md](USAGE.md); for the internals, [ARCHITECTURE.md](ARCHITECTURE.md).
 
 **Status: planned.** There is no code yet. Items marked **Proposed** are
 suggestions waiting to be confirmed, and **Undecided** items are open. Both are
-tracked in `yays-project/pyYAYS/TODO.md`.
+tracked in `yays-project/py-yays/TODO.md`.
 
-**Import name.** The package's import name is not chosen yet. This document
-writes it as `yaml`, which is how code switching from PyYAML would import it
-(`import <package> as yaml`).
+**Import name.** The import package is `yays`. This document writes it as
+`yaml`, which is how code switching from PyYAML would import it
+(`import yays as yaml`).
 
 ## At a glance
 
-| PyYAML | pyYAYS |
+| PyYAML | py-yays |
 |--------|--------|
 | `safe_load`, `load`, `full_load`, `unsafe_load` and their `*_all` forms | Supported. All load YAYS the same way. |
 | `safe_dump`, `dump` and their `*_all` forms | Supported, with the keyword differences below. |
@@ -109,9 +109,9 @@ document. Any other number raises `ValueError` (**Proposed**).
 
 ### Keyword arguments
 
-PyYAML's keywords, with pyYAYS's treatment:
+PyYAML's keywords, with py-yays's treatment:
 
-| Keyword | PyYAML default | pyYAYS |
+| Keyword | PyYAML default | py-yays |
 |---------|----------------|--------|
 | `default_flow_style` | `False` | yays mode: as PyYAML. `True` writes flow style throughout; `None` writes flow style for collections that hold only scalars. |
 | `default_style` | `None` | yays mode: the preferred scalar style (`'"'`, `"'"`, `'|'`, `'>'`), used where it represents the string exactly. |
@@ -127,7 +127,7 @@ PyYAML's keywords, with pyYAYS's treatment:
 | `tags` | `None` | Only `None` or empty. |
 | `sort_keys` | `True` | Default **Undecided**: PyYAML sorts keys, SPEC §3.3 prefers input order. Keys are sorted after casting. |
 
-pyYAYS's own keywords:
+py-yays's own keywords:
 
 | Keyword | Default | Meaning |
 |---------|---------|---------|
@@ -138,11 +138,11 @@ Values outside these limits raise `ValueError` (**Proposed**).
 
 ## Loader and Dumper classes
 
-| Classes | pyYAYS |
+| Classes | py-yays |
 |---------|--------|
-| `BaseLoader`, `SafeLoader`, `FullLoader`, `Loader`, `UnsafeLoader` | All load YAYS the same way (**Proposed**). Constructor: `Loader(stream, *, allow_surrogate_pairs=True)`; methods `get_single_data()` and `dispose()`. Unlike PyYAML's `BaseLoader`, which loads null as the string `"null"` or `""`, pyYAYS's loads it as `None`. |
+| `BaseLoader`, `SafeLoader`, `FullLoader`, `Loader`, `UnsafeLoader` | All load YAYS the same way (**Proposed**). Constructor: `Loader(stream, *, allow_surrogate_pairs=True)`; methods `get_single_data()` and `dispose()`. Unlike PyYAML's `BaseLoader`, which loads null as the string `"null"` or `""`, py-yays's loads it as `None`. |
 | `BaseDumper`, `SafeDumper`, `Dumper` | All write YAYS the same way (**Proposed**). Constructor: `Dumper(stream, **kwds)`, with the keywords above. |
-| `CBaseLoader`, `CSafeLoader`, `CFullLoader`, `CLoader`, `CUnsafeLoader`, `CBaseDumper`, `CSafeDumper`, `CDumper` | Aliases of the classes above, so `from yaml import CSafeLoader` keeps working (**Proposed**). pyYAYS has no C extension, and `__with_libyaml__` is `False`. |
+| `CBaseLoader`, `CSafeLoader`, `CFullLoader`, `CLoader`, `CUnsafeLoader`, `CBaseDumper`, `CSafeDumper`, `CDumper` | Aliases of the classes above, so `from yaml import CSafeLoader` keeps working (**Proposed**). py-yays has no C extension, and `__with_libyaml__` is `False`. |
 
 ## Exceptions
 
@@ -177,14 +177,14 @@ YAMLError
 | `CastWarning(UserWarning)` | Once per load or dump call that casts at least one value or key. |
 | `SurrogatePairWarning(UserWarning)` (**Proposed** name) | Once per load call that combines at least one surrogate pair. |
 
-Both are attributed to the line that called pyYAYS. They can be filtered or
+Both are attributed to the line that called py-yays. They can be filtered or
 turned into errors with the `warnings` module; as an error, the call stops at the
 first cast or pair. The message text is not part of the API.
 
 ## Logging
 
 Every cast and every surrogate pair is logged at `INFO` on the package's logger,
-which is named after the package (**Undecided**, with the package name). The
+which is named after the package: `yays` (**Proposed**). The
 message is for people and may change. The details are attributes of the log
 record (**Proposed** names):
 
@@ -210,7 +210,7 @@ record (**Proposed** names):
 | `YAMLObject` | It works through tags, which YAYS does not have. Instances are refused on dump like any other unknown type. |
 | `add_constructor`, `add_multi_constructor` | **Undecided** (Phase 2). Constructors for custom tags could never run, since YAYS has no tags; constructors for standard tags would bring back typed scalars. |
 | `add_representer`, `add_multi_representer` | **Undecided** (Phase 2). |
-| `scan`, `parse`, `compose`, `compose_all`, `emit`, `serialize`, `serialize_all`, and the `tokens`, `events` and `nodes` modules | **Undecided** (Phase 2). pyYAYS's parser does not produce PyYAML's tokens or events (ARCHITECTURE.md). |
+| `scan`, `parse`, `compose`, `compose_all`, `emit`, `serialize`, `serialize_all`, and the `tokens`, `events` and `nodes` modules | **Undecided** (Phase 2). py-yays's parser does not produce PyYAML's tokens or events (ARCHITECTURE.md). |
 
 ## ruamel.yaml
 
@@ -222,7 +222,7 @@ settings (`indent()`, `width`, `default_flow_style`, `explicit_start`,
 
 ## Module attributes
 
-- `__version__`: pyYAYS's version.
+- `__version__`: py-yays's version.
 - `__with_libyaml__`: always `False`.
 
 Supported Python versions are **Undecided**.
