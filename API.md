@@ -1,12 +1,12 @@
-# pyJAML API Reference
+# pyYAYS API Reference
 
-The public API of pyJAML: functions, classes, keyword arguments, exceptions,
+The public API of pyYAYS: functions, classes, keyword arguments, exceptions,
 warnings and log records, and how each relates to PyYAML. For a task-oriented
 guide, see [USAGE.md](USAGE.md); for the internals, [ARCHITECTURE.md](ARCHITECTURE.md).
 
 **Status: planned.** There is no code yet. Items marked **Proposed** are
 suggestions waiting to be confirmed, and **Undecided** items are open. Both are
-tracked in `jaml-project/pyJAML/TODO.md`.
+tracked in `yays-project/pyYAYS/TODO.md`.
 
 **Import name.** The package's import name is not chosen yet. This document
 writes it as `yaml`, which is how code switching from PyYAML would import it
@@ -14,9 +14,9 @@ writes it as `yaml`, which is how code switching from PyYAML would import it
 
 ## At a glance
 
-| PyYAML | pyJAML |
+| PyYAML | pyYAYS |
 |--------|--------|
-| `safe_load`, `load`, `full_load`, `unsafe_load` and their `*_all` forms | Supported. All load JAML the same way. |
+| `safe_load`, `load`, `full_load`, `unsafe_load` and their `*_all` forms | Supported. All load YAYS the same way. |
 | `safe_dump`, `dump` and their `*_all` forms | Supported, with the keyword differences below. |
 | Loader and Dumper classes, including the `C*` names | Supported (**Proposed**: all variants behave the same). |
 | Exception classes | Same names and hierarchy. |
@@ -30,7 +30,7 @@ writes it as `yaml`, which is how code switching from PyYAML would import it
 
 ### `safe_load(stream, *, allow_surrogate_pairs=True)`
 
-Parses one JAML document and returns it as Python data.
+Parses one YAYS document and returns it as Python data.
 
 - **stream**: a `str`, `bytes` (UTF-8, with or without a byte order mark), or a
   file object opened in text or binary mode.
@@ -40,7 +40,7 @@ Parses one JAML document and returns it as Python data.
 - **Returns** `dict` (keys in document order), `list`, `str` or `None`, nested.
   Every scalar is a `str` except null (`null`, `Null`, `NULL`, `~` or empty, when
   plain and not a key), which is `None`. Keys are always `str`.
-- **Raises** a `YAMLError` subclass if the input is not a JAML document. No data
+- **Raises** a `YAMLError` subclass if the input is not a YAYS document. No data
   is returned in that case.
 - **Warns** `CastWarning` once if any scalar would have been a boolean, integer or
   float in YAML 1.2, and `SurrogatePairWarning` once if any surrogate pair was
@@ -49,7 +49,7 @@ Parses one JAML document and returns it as Python data.
 ### `load(stream, Loader, *, allow_surrogate_pairs=True)`
 
 As `safe_load`. `Loader` is required, as in PyYAML 6. Every Loader class loads
-JAML the same way (**Proposed**), because a JAML document has nothing unsafe to
+YAYS the same way (**Proposed**), because a YAYS document has nothing unsafe to
 construct.
 
 ### `full_load(stream)`, `unsafe_load(stream)`
@@ -58,28 +58,28 @@ The same as `safe_load` (**Proposed**). They exist so existing code keeps workin
 
 ### `safe_load_all`, `load_all`, `full_load_all`, `unsafe_load_all`
 
-Return a generator, as in PyYAML. A JAML stream holds exactly one document, so it
+Return a generator, as in PyYAML. A YAYS stream holds exactly one document, so it
 yields exactly one value. A stream with more than one document is an error.
 
 ## Dumping
 
 ### `safe_dump(data, stream=None, **kwds)`
 
-Writes `data` as one JAML document.
+Writes `data` as one YAYS document.
 
 - **Returns** a `str` if `stream` is `None` and no `encoding` is given, `bytes` if
   `encoding` is given, or `None` after writing to `stream`.
 - **Raises** `RepresenterError` for input that cannot be written (see below), and
-  `ValueError` (**Proposed**) for keyword values JAML cannot honor.
+  `ValueError` (**Proposed**) for keyword values YAYS cannot honor.
 - **Warns** `CastWarning` once if any value or key was cast, and logs each cast.
 
 ### `dump(data, stream=None, Dumper=Dumper, **kwds)`
 
-As `safe_dump`. Every Dumper class writes JAML the same way (**Proposed**).
+As `safe_dump`. Every Dumper class writes YAYS the same way (**Proposed**).
 
 ### `safe_dump_all(documents, stream=None, **kwds)`, `dump_all(...)`
 
-`documents` must hold exactly one item, since a JAML stream holds exactly one
+`documents` must hold exactly one item, since a YAYS stream holds exactly one
 document. Any other number raises `ValueError` (**Proposed**).
 
 ### Accepted data
@@ -109,40 +109,40 @@ document. Any other number raises `ValueError` (**Proposed**).
 
 ### Keyword arguments
 
-PyYAML's keywords, with pyJAML's treatment:
+PyYAML's keywords, with pyYAYS's treatment:
 
-| Keyword | PyYAML default | pyJAML |
+| Keyword | PyYAML default | pyYAYS |
 |---------|----------------|--------|
-| `default_flow_style` | `False` | jaml mode: as PyYAML. `True` writes flow style throughout; `None` writes flow style for collections that hold only scalars. |
-| `default_style` | `None` | jaml mode: the preferred scalar style (`'"'`, `"'"`, `'|'`, `'>'`), used where it represents the string exactly. |
+| `default_flow_style` | `False` | yays mode: as PyYAML. `True` writes flow style throughout; `None` writes flow style for collections that hold only scalars. |
+| `default_style` | `None` | yays mode: the preferred scalar style (`'"'`, `"'"`, `'|'`, `'>'`), used where it represents the string exactly. |
 | `canonical` | `None` | Only `None` or `False`. PyYAML's canonical form uses tags and explicit keys. |
-| `indent` | `None` (2) | jaml mode: block indentation, as PyYAML. json mode: **Proposed**, as `json.dumps` (`None` writes one line). |
-| `width` | `None` (80) | Accepted. JAML scalars are single-line, so long scalars are never folded across lines as PyYAML does; only flow collections wrap. |
-| `allow_unicode` | `None` (false) | jaml mode: as PyYAML; when false, non-ASCII characters are escaped (`\xE9`, `\U0001F600`). json mode: BMP characters as `\uHHHH`; characters above U+FFFF are **Undecided**, since JSON can only escape them as surrogate pairs, which SPEC §12.6 rule 5 forbids. |
-| `line_break` | `None` | Only `None` or `"\n"`. JAML output uses LF (SPEC §4.3). |
-| `encoding` | `None` | `None` or `"utf-8"`. JAML is UTF-8 only (SPEC §4.1). |
-| `explicit_start` | `None` | jaml mode: writes `---`. Not allowed in json mode. |
-| `explicit_end` | `None` | jaml mode: writes `...`. Not allowed in json mode. |
-| `version` | `None` | Only `None`. JAML has no directives (SPEC §6.3). |
+| `indent` | `None` (2) | yays mode: block indentation, as PyYAML. json mode: **Proposed**, as `json.dumps` (`None` writes one line). |
+| `width` | `None` (80) | Accepted. YAYS scalars are single-line, so long scalars are never folded across lines as PyYAML does; only flow collections wrap. |
+| `allow_unicode` | `None` (false) | yays mode: as PyYAML; when false, non-ASCII characters are escaped (`\xE9`, `\U0001F600`). json mode: BMP characters as `\uHHHH`; characters above U+FFFF are **Undecided**, since JSON can only escape them as surrogate pairs, which SPEC §12.6 rule 5 forbids. |
+| `line_break` | `None` | Only `None` or `"\n"`. YAYS output uses LF (SPEC §4.3). |
+| `encoding` | `None` | `None` or `"utf-8"`. YAYS is UTF-8 only (SPEC §4.1). |
+| `explicit_start` | `None` | yays mode: writes `---`. Not allowed in json mode. |
+| `explicit_end` | `None` | yays mode: writes `...`. Not allowed in json mode. |
+| `version` | `None` | Only `None`. YAYS has no directives (SPEC §6.3). |
 | `tags` | `None` | Only `None` or empty. |
 | `sort_keys` | `True` | Default **Undecided**: PyYAML sorts keys, SPEC §3.3 prefers input order. Keys are sorted after casting. |
 
-pyJAML's own keywords:
+pyYAYS's own keywords:
 
 | Keyword | Default | Meaning |
 |---------|---------|---------|
-| `mode` (**Proposed** name) | `"jaml"` | `"jaml"` or `"json"` (SPEC §12.5, §12.6). The values follow the spec's mode names. |
-| `quote_typed_strings` (**Proposed** name) | `False` | jaml mode: quote strings that YAML 1.2 would read as a boolean, integer or float (`"8080"`, `"true"`), so other YAML tools read them as strings too (SPEC §12.5 rule 4). json mode always quotes them. |
+| `mode` (**Proposed** name) | `"yays"` | `"yays"` or `"json"` (SPEC §12.5, §12.6). The values follow the spec's mode names. |
+| `quote_typed_strings` (**Proposed** name) | `False` | yays mode: quote strings that YAML 1.2 would read as a boolean, integer or float (`"8080"`, `"true"`), so other YAML tools read them as strings too (SPEC §12.5 rule 4). json mode always quotes them. |
 
 Values outside these limits raise `ValueError` (**Proposed**).
 
 ## Loader and Dumper classes
 
-| Classes | pyJAML |
+| Classes | pyYAYS |
 |---------|--------|
-| `BaseLoader`, `SafeLoader`, `FullLoader`, `Loader`, `UnsafeLoader` | All load JAML the same way (**Proposed**). Constructor: `Loader(stream, *, allow_surrogate_pairs=True)`; methods `get_single_data()` and `dispose()`. Unlike PyYAML's `BaseLoader`, which loads null as the string `"null"` or `""`, pyJAML's loads it as `None`. |
-| `BaseDumper`, `SafeDumper`, `Dumper` | All write JAML the same way (**Proposed**). Constructor: `Dumper(stream, **kwds)`, with the keywords above. |
-| `CBaseLoader`, `CSafeLoader`, `CFullLoader`, `CLoader`, `CUnsafeLoader`, `CBaseDumper`, `CSafeDumper`, `CDumper` | Aliases of the classes above, so `from yaml import CSafeLoader` keeps working (**Proposed**). pyJAML has no C extension, and `__with_libyaml__` is `False`. |
+| `BaseLoader`, `SafeLoader`, `FullLoader`, `Loader`, `UnsafeLoader` | All load YAYS the same way (**Proposed**). Constructor: `Loader(stream, *, allow_surrogate_pairs=True)`; methods `get_single_data()` and `dispose()`. Unlike PyYAML's `BaseLoader`, which loads null as the string `"null"` or `""`, pyYAYS's loads it as `None`. |
+| `BaseDumper`, `SafeDumper`, `Dumper` | All write YAYS the same way (**Proposed**). Constructor: `Dumper(stream, **kwds)`, with the keywords above. |
+| `CBaseLoader`, `CSafeLoader`, `CFullLoader`, `CLoader`, `CUnsafeLoader`, `CBaseDumper`, `CSafeDumper`, `CDumper` | Aliases of the classes above, so `from yaml import CSafeLoader` keeps working (**Proposed**). pyYAYS has no C extension, and `__with_libyaml__` is `False`. |
 
 ## Exceptions
 
@@ -177,7 +177,7 @@ YAMLError
 | `CastWarning(UserWarning)` | Once per load or dump call that casts at least one value or key. |
 | `SurrogatePairWarning(UserWarning)` (**Proposed** name) | Once per load call that combines at least one surrogate pair. |
 
-Both are attributed to the line that called pyJAML. They can be filtered or
+Both are attributed to the line that called pyYAYS. They can be filtered or
 turned into errors with the `warnings` module; as an error, the call stops at the
 first cast or pair. The message text is not part of the API.
 
@@ -206,11 +206,11 @@ record (**Proposed** names):
 
 | PyYAML | Why |
 |--------|-----|
-| `add_implicit_resolver`, `add_path_resolver` | Resolving scalars to other types is what JAML rules out (SPEC §11.1). They raise an error. |
-| `YAMLObject` | It works through tags, which JAML does not have. Instances are refused on dump like any other unknown type. |
-| `add_constructor`, `add_multi_constructor` | **Undecided** (Phase 2). Constructors for custom tags could never run, since JAML has no tags; constructors for standard tags would bring back typed scalars. |
+| `add_implicit_resolver`, `add_path_resolver` | Resolving scalars to other types is what YAYS rules out (SPEC §11.1). They raise an error. |
+| `YAMLObject` | It works through tags, which YAYS does not have. Instances are refused on dump like any other unknown type. |
+| `add_constructor`, `add_multi_constructor` | **Undecided** (Phase 2). Constructors for custom tags could never run, since YAYS has no tags; constructors for standard tags would bring back typed scalars. |
 | `add_representer`, `add_multi_representer` | **Undecided** (Phase 2). |
-| `scan`, `parse`, `compose`, `compose_all`, `emit`, `serialize`, `serialize_all`, and the `tokens`, `events` and `nodes` modules | **Undecided** (Phase 2). pyJAML's parser does not produce PyYAML's tokens or events (ARCHITECTURE.md). |
+| `scan`, `parse`, `compose`, `compose_all`, `emit`, `serialize`, `serialize_all`, and the `tokens`, `events` and `nodes` modules | **Undecided** (Phase 2). pyYAYS's parser does not produce PyYAML's tokens or events (ARCHITECTURE.md). |
 
 ## ruamel.yaml
 
@@ -222,7 +222,7 @@ settings (`indent()`, `width`, `default_flow_style`, `explicit_start`,
 
 ## Module attributes
 
-- `__version__`: pyJAML's version.
+- `__version__`: pyYAYS's version.
 - `__with_libyaml__`: always `False`.
 
 Supported Python versions are **Undecided**.

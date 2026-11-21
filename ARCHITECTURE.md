@@ -1,11 +1,11 @@
-# pyJAML Architecture
+# pyYAYS Architecture
 
-How pyJAML is put together, for contributors. [API.md](API.md) describes what
+How pyYAYS is put together, for contributors. [API.md](API.md) describes what
 users see, [DESIGN.md](DESIGN.md) why it behaves that way, and the specification
-(`SPEC.md` in the `jaml-spec` repository) what the format is.
+(`SPEC.md` in the `yays-spec` repository) what the format is.
 
 **Status: proposed.** There is no code yet. This is the planned structure, to be
-confirmed (see `jaml-project/pyJAML/TODO.md`) and kept current as code lands.
+confirmed (see `yays-project/pyYAYS/TODO.md`) and kept current as code lands.
 
 ## Overview
 
@@ -24,9 +24,9 @@ state, so concurrent calls do not affect each other, and "one warning per call"
 
 ## Principles
 
-pyJAML follows the processing model in `IMPLEMENTING.md` in the `jaml-spec`
+pyYAYS follows the processing model in `IMPLEMENTING.md` in the `yays-spec`
 repository, and its advice on positions, reporting and pitfalls. This document
-covers how pyJAML realizes it in Python. In particular:
+covers how pyYAYS realizes it in Python. In particular:
 
 - **One home for each spec rule.** The scalar rules that both directions depend on
   (which strings can be plain scalars where, which load as null, which are casts;
@@ -48,13 +48,13 @@ covers how pyJAML realizes it in Python. In particular:
 2. **Reader.** Checks every character (SPEC §4.2, a byte order mark only at the
    start, no lone CR), splits the text into lines on LF and CRLF, and tracks
    positions. It splits lines itself: `str.splitlines()` also splits on U+0085,
-   U+2028 and other characters that are content in JAML.
+   U+2028 and other characters that are content in YAYS.
 3. **Parser.** A hand-written recursive-descent parser over those lines, following
    the grammar in SPEC Appendix A: block mappings and sequences by indentation,
    flow collections, the three single-line scalar styles and block scalars. It
    builds the node tree and decodes escapes in double-quoted scalars, including
    surrogate pairs, which it reports (or rejects, with `allow_surrogate_pairs=False`)
-   because it knows their position. It recognizes the constructs JAML excludes
+   because it knows their position. It recognizes the constructs YAYS excludes
    (anchors, tags, `?` keys, directives, ...) so it can say what is not permitted
    rather than reporting a generic syntax error.
 4. **Nodes.** Internal types: `MappingNode`, `SequenceNode` and `ScalarNode`
@@ -66,11 +66,11 @@ covers how pyJAML realizes it in Python. In particular:
    schema would type, SPEC §11.2) and rejects duplicate keys (SPEC §3.2), citing
    the second key's position.
 
-**Why not PyYAML's scanner, parser and composer?** JAML's grammar is small: no
+**Why not PyYAML's scanner, parser and composer?** YAYS's grammar is small: no
 tags, anchors, explicit keys, directives or multi-line flow scalars. A direct
 parser is easier to audit (DESIGN.md goal: strict input), gives specific messages
 for excluded YAML features, and avoids building token and event streams that
-JAML does not need. The cost is that PyYAML's low-level APIs (`scan`, `parse`,
+YAYS does not need. The cost is that PyYAML's low-level APIs (`scan`, `parse`,
 `compose`, `emit`, `serialize`) have no natural equivalent; see API.md.
 
 ## Dump pipeline
@@ -87,7 +87,7 @@ JAML does not need. The cost is that PyYAML's low-level APIs (`scan`, `parse`,
      written again, as a copy.
    - Refuses strings with unpaired surrogates (SPEC §12.4 rule 9).
 2. **Emitter.** Writes the nodes in the chosen mode:
-   - **jaml mode** (SPEC §12.5): block style for non-empty collections unless the
+   - **yays mode** (SPEC §12.5): block style for non-empty collections unless the
      caller asks for flow style, `{}` and `[]` when empty. For each scalar, the
      first style that represents it exactly, in PyYAML's order of preference:
      plain, single-quoted, double-quoted with escapes; literal block scalars for
@@ -147,7 +147,7 @@ Proposed. The package name waits for the final project name.
     schema.py         null and cast patterns, plain-scalar rules (shared)
     constructor.py    nodes → Python data, casts, duplicate keys
     representer.py    Python data → nodes, casts, cycles, key collisions
-    emitter.py        nodes → text, jaml and json modes
+    emitter.py        nodes → text, yays and json modes
     loader.py         PyYAML-compatible Loader classes
     dumper.py         PyYAML-compatible Dumper classes
     ruamel_compat.py  ruamel.yaml-style YAML class (Phase 2)
@@ -163,7 +163,7 @@ Every source file starts with `# SPDX-License-Identifier: LGPL-3.0-or-later`.
 - Round trip: dumping and loading any accepted input gives the input with casts
   applied, in both output modes.
 - Comparison with PyYAML: for documents that avoid the differences listed in
-  SPEC §2.4, pyJAML and PyYAML give the same nesting and the same sequence
+  SPEC §2.4, pyYAYS and PyYAML give the same nesting and the same sequence
   lengths.
 - Reporting: exactly one warning per call and one record per cast or pair.
 - The test framework is not chosen yet.

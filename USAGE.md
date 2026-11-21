@@ -1,6 +1,6 @@
-# Using pyJAML
+# Using pyYAYS
 
-A guide to loading and dumping JAML with pyJAML, and to moving existing PyYAML
+A guide to loading and dumping YAYS with pyYAYS, and to moving existing PyYAML
 code over. [API.md](API.md) is the full reference.
 
 **Status: planned.** There is no code yet, so these examples show the intended
@@ -26,7 +26,7 @@ it `yaml`, the way code switching from PyYAML would import it
 
 Every scalar is a string, except null: `timeout:` with no value, and plain `null`
 or `~`, load as `None`. `8080` is the string `"8080"`, and `false` is the string
-`"false"`. pyJAML never guesses whether something is a number, a boolean or a
+`"false"`. pyYAYS never guesses whether something is a number, a boolean or a
 date: the document can't change what type your program gets.
 
 Because YAML would have read `8080` and `false` as an integer and a boolean, this
@@ -56,7 +56,7 @@ pydantic, attrs, ...) does the same job in one place.
 
 ### What is rejected
 
-JAML is a strict subset of YAML, so some YAML is an error:
+YAYS is a strict subset of YAML, so some YAML is an error:
 
 ```python
 >>> try:
@@ -74,14 +74,14 @@ Catch `yaml.YAMLError` to handle all of them.
 
 ## Casts
 
-A **cast** is a value whose type changes between YAML and pyJAML:
+A **cast** is a value whose type changes between YAML and pyYAYS:
 
 - on load, a plain scalar that YAML 1.2 would read as a boolean, integer or float
   (`8080`, `3.14`, `true`), or a plain key it would read as any non-string
   (`200:`, `null:`);
 - on dump, an `int`, `float` or `bool` value or key written as a string.
 
-pyJAML reports casts in two ways:
+pyYAYS reports casts in two ways:
 
 - one `CastWarning` per call, through Python's `warnings` module;
 - one log record per cast at `INFO`, with its position (on load) or its path
@@ -113,8 +113,8 @@ set of configuration files.
 
 ### Avoiding casts in files
 
-Quoting a value doesn't change what pyJAML loads, but it states that the value is
-a string. pyJAML doesn't report it, and other YAML tools read it as a string too:
+Quoting a value doesn't change what pyYAYS loads, but it states that the value is
+a string. pyYAYS doesn't report it, and other YAML tools read it as a string too:
 
 ```yaml
 port: "8080"        # a string everywhere, not reported
@@ -165,7 +165,7 @@ Keys can be `str`, `int`, `float` or `bool`. Two keys that become the same strin
 ### JSON output
 
 The json mode writes a document that any JSON parser reads, and that is still
-JAML (the keyword is **Proposed**):
+YAYS (the keyword is **Proposed**):
 
 ```python
 >>> print(yaml.safe_dump({"name": None, "port": 8080}, mode="json"), end="")
@@ -177,13 +177,13 @@ either mode loads back the same.
 
 ## Reading JSON
 
-Almost every JSON text is a JAML document, so `safe_load` reads JSON files.
+Almost every JSON text is a YAYS document, so `safe_load` reads JSON files.
 Numbers, `true` and `false` arrive as strings, and are reported as casts. The few
-JSON texts that are not JAML documents (duplicate keys, keys over 1024
+JSON texts that are not YAYS documents (duplicate keys, keys over 1024
 characters, a few raw control characters, ...) are listed in SPEC §2.3.
 
 Python's `json.dumps` writes characters such as emoji as surrogate pairs
-(`"\ud83d\ude00"`) unless given `ensure_ascii=False`. pyJAML combines a pair into
+(`"\ud83d\ude00"`) unless given `ensure_ascii=False`. pyYAYS combines a pair into
 the character it stands for and issues a `SurrogatePairWarning`, because other
 YAML tools disagree about these escapes. To refuse them instead (the keyword name
 is **Proposed**):
@@ -199,14 +199,14 @@ yaml.safe_load(text, allow_surrogate_pairs=False)
 2. **Find the typed values your code uses.** Run your tests with INFO logging on:
    every cast is logged with its position, which points at the values your code
    used as numbers or booleans. Convert them where they are used.
-3. **Load every document you depend on once.** Anything outside JAML (anchors,
+3. **Load every document you depend on once.** Anything outside YAYS (anchors,
    tags, merge keys, multiple documents) fails with its position.
 4. **Check your dumps.** Output looks the same for plain data, but loads back as
    strings, and some types are refused.
 
 The differences in one place:
 
-| Area | PyYAML | pyJAML |
+| Area | PyYAML | pyYAYS |
 |------|--------|--------|
 | `8080`, `3.14`, `true` | `int`, `float`, `bool` | `str`, reported as a cast |
 | YAML 1.1 forms: `yes`, `on`, `0777`, `2026-11-20` | `True`, `True`, `511`, `date` | `str` (`0777` is also reported as a cast) |
