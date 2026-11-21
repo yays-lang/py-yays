@@ -1,0 +1,47 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "yays"
+dynamic = ["version"]
+description = "Load and dump YAYS (YAYS: A YAML Subset) with PyYAML's API: every scalar is a string"
+readme = "README.md"
+license = "LGPL-3.0-or-later"
+license-files = ["COPYING", "COPYING.LESSER"]
+requires-python = ">=3.12"
+authors = [{ name = "K. Joni Harker" }]
+keywords = ["yaml", "yays", "json", "config", "parser"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Software Development :: Libraries",
+    "Topic :: Text Processing :: Markup",
+]
+
+[project.optional-dependencies]
+# PyYAML is used only to cross-check output in the tests.
+test = ["pytest>=8", "pyyaml>=6"]
+lint = ["ruff>=0.6"]
+
+[tool.hatch.version]
+path = "src/yays/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/yays"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers"]
+filterwarnings = ["error"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]

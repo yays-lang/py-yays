@@ -1,0 +1,299 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+"""Write a represented tree as YAYS text, in yays or json mode (SPEC §12.4–§12.6)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .error import RepresenterError
+from .parser import MAX_KEY_LENGTH
+from .representer import Tree
+from .schema import NOT_ALLOWED_RAW, can_be_plain, core_type
+
+__all__ = ["EmitOptions", "emit"]
+
+# Short escapes in double-quoted scalars, yays mode (SPEC §9.3 rule 2).
+_YAYS_ESCAPES = {
+    "\x00": "\\0",
+    "\x07": "\\a",
+    "\x08": "\\b",
+    "\t": "\\t",
+    "\n": "\\n",
+    "\x0b": "\\v",
+    "\x0c": "\\f",
+    "\r": "\\r",
+    "\x1b": "\\e",
+    '"': '\\"',
+    "\\": "\\\\",
+    "\x85": "\\N",
+    "\U00002028": "\\L",
+    "\U00002029": "\\P",
+}
+
+# Escapes JSON and YAML share (SPEC §12.6 rule 4).
+_JSON_ESCAPES = {
+    '"': '\\"',
+    "\\": "\\\\",
+    "\x08": "\\b",
+    "\x0c": "\\f",
+    "\n": "\\n",
+    "\r": "\\r",
+    "\t": "\\t",
+}
+
+# Characters YAML 1.1 reads as line breaks; always escaped (SPEC §12.4 rule 10).
+_YAML11_BREAKS = frozenset("\x85\U00002028\U00002029")
+
+
+@dataclass(frozen=True, slots=True)
+class EmitOptions:
+    mode: str = "yays"
+    indent: int | None = None
+    default_flow_style: bool | None = False
+    default_style: str | None = None
+    allow_unicode: bool = False
+    quote_typed_strings: bool = False
+    explicit_start: bool = False
+    explicit_end: bool = False
+
+
+def _key_length_check(written: str) -> str:
+    if len(written) > MAX_KEY_LENGTH:
+        raise RepresenterError(
+            f"a key would be {len(written)} characters long as written; YAYS keys are "
+            f"limited to {MAX_KEY_LENGTH} (SPEC §12.4 rule 6): {written[:40]}..."
+        )
+    return written
+
+
+class _YaysEmitter:
+    def __init__(self, options: EmitOptions) -> None:
+        self.options = options
+        indent = options.indent
+        self.step = indent if isinstance(indent, int) and 1 < indent < 10 else 2
+
+    # -- scalars ------------------------------------------------------------------
+
+    def _raw_ok(self, char: str) -> bool:
+        """Whether a character may be written unescaped outside double quotes."""
+        if char in "\t\r\n" or char in _YAML11_BREAKS or NOT_ALLOWED_RAW.match(char):
+            return False
+        return self.options.allow_unicode or char <= "\x7e"
+
+    def double_quoted(self, text: str) -> str:
+        allow_unicode = self.options.allow_unicode
+        out = ['"']
+        for char in text:
+            escape = _YAYS_ESCAPES.get(char)
+            if escape is not None:
+                out.append(escape)
+            elif NOT_ALLOWED_RAW.match(char) or (not allow_unicode and char > "\x7e"):
+                code = ord(char)
+                if code == 0xA0:
+                    out.append("\\_")
+                elif code <= 0xFF:
+                    out.append(f"\\x{code:02X}")
+                elif code <= 0xFFFF:
+                    out.append(f"\\u{code:04X}")
+                else:
+                    out.append(f"\\U{code:08X}")
+            else:
+                out.append(char)
+        out.append('"')
+        return "".join(out)
+
+    def scalar(self, text: str | None, flow: bool) -> str:
+        """Write a scalar in a single-line position: a key, a flow entry, or a
+        block value that is not written as a block scalar."""
+        if text is None:
+            return "null"
+        style = self.options.default_style
+        if style == '"':
+            return self.double_quoted(text)
+        raw = all(self._raw_ok(char) for char in text)
+        # Inside flow collections, YAML 1.1 processors end a plain scalar at any
+        # "?" and reject one that starts with ":" (SPEC §12.4 rule 10).
+        yaml11_safe = not (flow and ("?" in text or text.startswith(":")))
+        if style is None and raw and yaml11_safe and can_be_plain(text, flow):
+            kind = core_type(text)
+            if kind != "null" and not (self.options.quote_typed_strings and kind is not None):
+                return text
+        if raw:
+            return "'" + text.replace("'", "''") + "'"
+        return self.double_quoted(text)
+
+    def literal(self, text: str, n: int) -> tuple[str, list[str]] | None:
+        """A literal block scalar for ``text`` whose parent has indentation ``n``,
+        as its header and content lines, or None if one cannot represent it."""
+        if not all(char in "\n\t" or self._raw_ok(char) for char in text):
+            return None
+        trailing = len(text) - len(text.rstrip("\n"))
+        body = text[: len(text) - trailing].split("\n")
+        first = next((i for i, line in enumerate(body) if line.strip(" ")), None)
+        if first is None:
+            return None
+        content_indent = n + self.step if n >= 0 else self.step
+        indicator = ""
+        if body[first].startswith(" ") or any(body[:first]):
+            if n < 0:
+                # At the root, YAML 1.2 counts the indicator from indentation -1 and
+                # PyYAML from 0 (SPEC §12.4 rule 10); write double quotes instead.
+                return None
+            amount = content_indent - n
+            if amount > 9:
+                content_indent = n + 9
+                amount = 9
+            indicator = str(amount)
+        chomping = "-" if trailing == 0 else ("" if trailing == 1 else "+")
+        lines = body + [""] * max(trailing - 1, 0)
+        pad = " " * content_indent
+        return "|" + indicator + chomping, [pad + line if line else "" for line in lines]
+
+    def block_scalar_or_inline(self, text: str | None, n: int) -> tuple[str, list[str]]:
+        """Write a block-context value: one inline string, or a header and lines."""
+        if text is not None:
+            style = self.options.default_style
+            # Plain and single-quoted scalars cannot hold a line break, so a
+            # multi-line string is written literal unless double quotes are asked for.
+            if style in ("|", ">") or (style != '"' and "\n" in text):
+                block = self.literal(text, n)
+                if block is not None:
+                    return block
+        return self.scalar(text, flow=False), []
+
+    def key(self, text: str, flow: bool) -> str:
+        return _key_length_check(self.scalar(text, flow))
+
+    # -- collections ------------------------------------------------------------------
+
+    def use_flow(self, value: dict | list) -> bool:
+        style = self.options.default_flow_style
+        if style is None:
+            items = value.values() if isinstance(value, dict) else value
+            return all(item is None or isinstance(item, str) for item in items)
+        return bool(style)
+
+    def flow(self, value: Tree) -> str:
+        if isinstance(value, dict):
+            entries = ", ".join(
+                f"{self.key(key, True)}: {self.flow(item)}" for key, item in value.items()
+            )
+            return "{" + entries + "}"
+        if isinstance(value, list):
+            return "[" + ", ".join(self.flow(item) for item in value) + "]"
+        return self.scalar(value, flow=True)
+
+    def value(self, value: Tree, n: int, prefix: str, out: list[str], in_sequence: bool) -> None:
+        """Write ``value`` after ``prefix`` (a key and ``:``, or a ``-``).
+
+        ``n`` is the column of the key or ``-``.
+        """
+        if value is None or isinstance(value, str):
+            head, lines = self.block_scalar_or_inline(value, n)
+            out.append(f"{prefix} {head}")
+            out.extend(lines)
+        elif not value or self.use_flow(value):
+            out.append(f"{prefix} {self.flow(value)}")
+        elif in_sequence:
+            # Compact collection on the line of the "-" (SPEC §7.3 rule 3).
+            first = prefix + " " * (self.step - 1)
+            if isinstance(value, dict):
+                self.mapping(value, n + self.step, out, first)
+            else:
+                self.sequence(value, n + self.step, out, first)
+        else:
+            out.append(prefix)
+            if isinstance(value, dict):
+                self.mapping(value, n + self.step, out)
+            else:
+                # PyYAML's layout: a sequence at the indentation of its key.
+                self.sequence(value, n, out)
+
+    def mapping(self, value: dict, col: int, out: list[str], first: str | None = None) -> None:
+        pad = " " * col
+        for index, (key, item) in enumerate(value.items()):
+            lead = first if index == 0 and first is not None else pad
+            self.value(item, col, f"{lead}{self.key(key, False)}:", out, in_sequence=False)
+
+    def sequence(self, value: list, col: int, out: list[str], first: str | None = None) -> None:
+        pad = " " * col
+        for index, item in enumerate(value):
+            lead = first if index == 0 and first is not None else pad
+            self.value(item, col, f"{lead}-", out, in_sequence=True)
+
+    def document(self, tree: Tree) -> str:
+        out: list[str] = []
+        if self.options.explicit_start:
+            out.append("---")
+        if isinstance(tree, (dict, list)):
+            if not tree or self.use_flow(tree):
+                out.append(self.flow(tree))
+            elif isinstance(tree, dict):
+                self.mapping(tree, 0, out)
+            else:
+                self.sequence(tree, 0, out)
+        else:
+            head, lines = self.block_scalar_or_inline(tree, -1)
+            out.append(head)
+            out.extend(lines)
+        if self.options.explicit_end:
+            out.append("...")
+        return "\n".join(out) + "\n"
+
+
+class _JsonEmitter:
+    def __init__(self, options: EmitOptions) -> None:
+        self.indent = options.indent
+        self.allow_unicode = options.allow_unicode
+
+    def string(self, text: str) -> str:
+        out = ['"']
+        for char in text:
+            escape = _JSON_ESCAPES.get(char)
+            if escape is not None:
+                out.append(escape)
+                continue
+            code = ord(char)
+            if (
+                code < 0x20
+                or 0x7F <= code <= 0x9F
+                or code in (0x2028, 0x2029, 0xFEFF, 0xFFFE, 0xFFFF)
+                or (not self.allow_unicode and 0x7F <= code <= 0xFFFF)
+            ):
+                out.append(f"\\u{code:04x}")
+            else:
+                # Characters above U+FFFF are always written raw (SPEC §12.6 rule 5).
+                out.append(char)
+        out.append('"')
+        return "".join(out)
+
+    def node(self, value: Tree, level: int) -> str:
+        if value is None:
+            return "null"
+        if isinstance(value, str):
+            return self.string(value)
+        if isinstance(value, dict):
+            items = [
+                f"{_key_length_check(self.string(key))}: {self.node(item, level + 1)}"
+                for key, item in value.items()
+            ]
+            opener, closer = "{", "}"
+        else:
+            items = [self.node(item, level + 1) for item in value]
+            opener, closer = "[", "]"
+        if not items:
+            return opener + closer
+        if self.indent is None:
+            return opener + ", ".join(items) + closer
+        inner = "\n" + " " * (self.indent * (level + 1))
+        outer = "\n" + " " * (self.indent * level)
+        return opener + inner + ("," + inner).join(items) + outer + closer
+
+    def document(self, tree: Tree) -> str:
+        return self.node(tree, 0) + "\n"
+
+
+def emit(tree: Tree, options: EmitOptions) -> str:
+    if options.mode == "json":
+        return _JsonEmitter(options).document(tree)
+    return _YaysEmitter(options).document(tree)

@@ -1,0 +1,164 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+"""The PyYAML-compatible surface (API.md)."""
+
+from __future__ import annotations
+
+import doctest
+import io
+import pathlib
+import re
+import warnings
+
+import pytest
+
+import yays
+from helpers import load
+
+LOADERS = [
+    yays.BaseLoader,
+    yays.SafeLoader,
+    yays.FullLoader,
+    yays.Loader,
+    yays.UnsafeLoader,
+    yays.CBaseLoader,
+    yays.CSafeLoader,
+    yays.CFullLoader,
+    yays.CLoader,
+    yays.CUnsafeLoader,
+]
+DUMPERS = [
+    yays.BaseDumper,
+    yays.SafeDumper,
+    yays.Dumper,
+    yays.CBaseDumper,
+    yays.CSafeDumper,
+    yays.CDumper,
+]
+
+pytestmark = pytest.mark.filterwarnings("ignore::yays.CastWarning")
+
+
+class TestLoading:
+    @pytest.mark.parametrize("loader", LOADERS)
+    def test_every_loader_loads_yays(self, loader):
+        assert yays.load("a: 1\nb: null", loader) == {"a": "1", "b": None}
+
+    def test_loader_is_required(self):
+        with pytest.raises(TypeError):
+            yays.load("a: b")  # type: ignore[call-arg]
+
+    def test_full_and_unsafe_load(self):
+        assert yays.full_load("a: 1") == yays.unsafe_load("a: 1") == {"a": "1"}
+
+    def test_load_all_yields_one_document(self):
+        assert list(yays.safe_load_all("a: b")) == [{"a": "b"}]
+        assert list(yays.load_all("- x", yays.SafeLoader)) == [["x"]]
+        assert list(yays.full_load_all("x")) == list(yays.unsafe_load_all("x")) == ["x"]
+
+    def test_load_all_rejects_multiple_documents(self):
+        with pytest.raises(yays.YAMLError, match="multiple documents"):
+            list(yays.safe_load_all("a\n---\nb"))
+
+    def test_loader_protocol(self):
+        loader = yays.SafeLoader(io.StringIO("k: v"))
+        assert loader.check_data()
+        assert loader.get_data() == {"k": "v"}
+        assert not loader.check_data()
+        loader.dispose()
+
+    def test_no_partial_data(self):
+        # SPEC §11.4 rule 3.
+        with pytest.raises(yays.YAMLError):
+            yays.safe_load("a: 1\nb: [2, 3\n")
+
+
+class TestDumping:
+    @pytest.mark.parametrize("dumper", DUMPERS)
+    def test_every_dumper_writes_yays(self, dumper):
+        assert yays.dump({"a": [1]}, Dumper=dumper) == "a:\n- 1\n"
+
+    def test_dump_all_needs_exactly_one_document(self):
+        assert yays.safe_dump_all([{"a": 1}]) == "a: 1\n"
+        assert yays.dump_all(iter(["x"])) == "x\n"
+        for documents in ([], [1, 2]):
+            with pytest.raises(ValueError, match=r"exactly one document"):
+                yays.dump_all(documents)
+
+    def test_dumper_class_protocol(self):
+        stream = io.StringIO()
+        dumper = yays.SafeDumper(stream, mode="json")
+        dumper.open()
+        dumper.represent([1])
+        dumper.close()
+        dumper.dispose()
+        assert stream.getvalue() == '["1"]\n'
+        with pytest.raises(ValueError):
+            dumper.represent([2])
+
+    def test_pyyaml_positional_dumper_arguments(self):
+        stream = io.StringIO()
+        yays.SafeDumper(stream, None, True).represent({"a": [1]})
+        assert stream.getvalue() == "{a: [1]}\n"
+
+
+class TestErrors:
+    def test_hierarchy(self):
+        assert issubclass(yays.MarkedYAMLError, yays.YAMLError)
+        for cls in (yays.ScannerError, yays.ParserError, yays.ComposerError, yays.ConstructorError):
+            assert issubclass(cls, yays.MarkedYAMLError)
+        for cls in (
+            yays.ReaderError,
+            yays.RepresenterError,
+            yays.EmitterError,
+            yays.SerializerError,
+            yays.ResolverError,
+        ):
+            assert issubclass(cls, yays.YAMLError)
+        assert issubclass(yays.CastWarning, UserWarning)
+        assert issubclass(yays.SurrogatePairWarning, UserWarning)
+
+    def test_marks_are_zero_based_and_messages_one_based(self):
+        with pytest.raises(yays.MarkedYAMLError) as info:
+            yays.safe_load("a: 1\nb: &x c")
+        mark = info.value.problem_mark
+        assert (mark.name, mark.line, mark.column, mark.index) == ("<unicode string>", 1, 3, 8)
+        assert str(info.value).endswith('  in "<unicode string>", line 2, column 4')
+
+    def test_byte_input_name(self):
+        with pytest.raises(yays.YAMLError, match="<byte string>"):
+            yays.safe_load(b"a: &x b")
+
+
+class TestModule:
+    def test_attributes(self):
+        assert yays.__with_libyaml__ is False
+        assert isinstance(yays.__version__, str)
+
+    @pytest.mark.parametrize("name", ["add_implicit_resolver", "add_path_resolver"])
+    def test_resolvers_are_not_supported(self, name):
+        with pytest.raises(NotImplementedError, match="not supported"):
+            getattr(yays, name)("!x", None, None)
+
+    def test_all_names_exist(self):
+        for name in yays.__all__:
+            assert hasattr(yays, name), name
+
+
+def test_usage_examples():
+    """The ``>>>`` examples in USAGE.md run as written."""
+    path = pathlib.Path(__file__).parent.parent / "USAGE.md"
+    # Blank out the code fences so they are not read as expected output.
+    text = re.sub(r"^```.*$", "", path.read_text(encoding="utf-8"), flags=re.MULTILINE)
+    test = doctest.DocTestParser().get_doctest(text, {"yaml": yays}, "USAGE.md", str(path), 0)
+    runner = doctest.DocTestRunner(optionflags=doctest.ELLIPSIS)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", yays.CastWarning)
+        result = runner.run(test)
+    assert result.attempted >= 5
+    assert result.failed == 0
+
+
+def test_loads_json():
+    """USAGE.md, "Reading JSON": a JSON text is a YAYS document."""
+    text = '{"a": [1, true, null, "x"], "b": {"c": -2.5e3}, "d": ""}'
+    assert load(text) == {"a": ["1", "true", None, "x"], "b": {"c": "-2.5e3"}, "d": ""}

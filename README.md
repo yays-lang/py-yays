@@ -6,7 +6,8 @@ end-of-line comments. Its specification is in the `yays-spec` repository.
 
 ## Status
 
-In development: there is no code and no release yet, so no versions are supported.
+In development: Phase 1 (the core loader and dumper) is on `develop`. There is no
+release yet, so no versions are supported. Python 3.12 or later is required.
 
 ## Differences from PyYAML
 
@@ -30,6 +31,16 @@ lists every difference.
 | [DESIGN.md](DESIGN.md) | Goals, decisions and their reasons, implementation-defined behavior. |
 
 All of them describe planned behavior until the first release.
+
+## Development
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -e '.[test,lint]'
+.venv/bin/pytest                  # tests, grouped by spec section
+.venv/bin/ruff check src tests    # lint
+.venv/bin/ruff format src tests   # format
+```
 
 ## License
 

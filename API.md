@@ -4,9 +4,10 @@ The public API of py-yays: functions, classes, keyword arguments, exceptions,
 warnings and log records, and how each relates to PyYAML. For a task-oriented
 guide, see [USAGE.md](USAGE.md); for the internals, [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Status: planned.** There is no code yet. Items marked **Proposed** are
-suggestions waiting to be confirmed, and **Undecided** items are open. Both are
-tracked in `yays-project/py-yays/TODO.md`.
+**Status: in development.** Phase 1 is implemented on `develop`; there is no
+release yet. Items marked **Proposed** are implemented as described but may still
+change, and **Undecided** items are open. Both are tracked in
+`yays-project/py-yays/TODO.md`.
 
 **Import name.** The import package is `yays`. This document writes it as
 `yaml`, which is how code switching from PyYAML would import it
@@ -99,8 +100,9 @@ document. Any other number raises `ValueError` (**Proposed**).
   `RepresenterError`, and so do two keys that are equal after casting (`1` and
   `"1"`).
 - Any other type (`Decimal`, `datetime`, `bytes`, `set`, custom classes, ...)
-  raises `RepresenterError`. Whether subclasses of the types above are accepted
-  (`OrderedDict`, `IntEnum`, ...) is **Undecided**.
+  raises `RepresenterError`. So do subclasses of the types above (`OrderedDict`,
+  `defaultdict`, `IntEnum`, named tuples, ...), as in PyYAML's `safe_dump`
+  (DESIGN.md).
 - Reference cycles raise `RepresenterError`. A list or dict that appears more than
   once is written each time it appears; anchors and aliases are never written.
 - Strings that contain unpaired surrogates raise `RepresenterError`.
@@ -114,18 +116,18 @@ PyYAML's keywords, with py-yays's treatment:
 | Keyword | PyYAML default | py-yays |
 |---------|----------------|--------|
 | `default_flow_style` | `False` | yays mode: as PyYAML. `True` writes flow style throughout; `None` writes flow style for collections that hold only scalars. |
-| `default_style` | `None` | yays mode: the preferred scalar style (`'"'`, `"'"`, `'|'`, `'>'`), used where it represents the string exactly. |
+| `default_style` | `None` | yays mode: the preferred scalar style (`'"'`, `"'"`, `'|'`, `'>'`), used where it represents the string exactly. `'>'` currently writes literal (`|`) block scalars, which load the same. |
 | `canonical` | `None` | Only `None` or `False`. PyYAML's canonical form uses tags and explicit keys. |
 | `indent` | `None` (2) | yays mode: block indentation, as PyYAML. json mode: **Proposed**, as `json.dumps` (`None` writes one line). |
-| `width` | `None` (80) | Accepted. YAYS scalars are single-line, so long scalars are never folded across lines as PyYAML does; only flow collections wrap. |
-| `allow_unicode` | `None` (false) | yays mode: as PyYAML; when false, non-ASCII characters are escaped (`\xE9`, `\U0001F600`). json mode: BMP characters as `\uHHHH`; characters above U+FFFF are **Undecided**, since JSON can only escape them as surrogate pairs, which SPEC §12.6 rule 5 forbids. |
+| `width` | `None` (80) | Accepted. YAYS scalars are single-line, so long scalars are never folded across lines as PyYAML does. Flow collections are not wrapped yet either, so it currently has no effect. |
+| `allow_unicode` | `None` (false) | yays mode: as PyYAML; when false, non-ASCII characters are escaped (`\xE9`, `\U0001F600`). json mode: BMP characters as `\uHHHH`; characters above U+FFFF are written raw, since JSON can only escape them as surrogate pairs, which SPEC §12.6 rule 5 forbids (**Proposed**). |
 | `line_break` | `None` | Only `None` or `"\n"`. YAYS output uses LF (SPEC §4.3). |
 | `encoding` | `None` | `None` or `"utf-8"`. YAYS is UTF-8 only (SPEC §4.1). |
 | `explicit_start` | `None` | yays mode: writes `---`. Not allowed in json mode. |
 | `explicit_end` | `None` | yays mode: writes `...`. Not allowed in json mode. |
 | `version` | `None` | Only `None`. YAYS has no directives (SPEC §6.3). |
 | `tags` | `None` | Only `None` or empty. |
-| `sort_keys` | `True` | Default **Undecided**: PyYAML sorts keys, SPEC §3.3 prefers input order. Keys are sorted after casting. |
+| `sort_keys` | `True` | Default `False`: input order, as SPEC §3.3 recommends, where PyYAML sorts. `True` sorts after casting, so mixed `int` and `str` keys sort as strings. |
 
 py-yays's own keywords:
 
@@ -163,8 +165,11 @@ YAMLError
 ```
 
 - **Load:** encoding and character errors raise `ReaderError`. Other errors raise
-  a `MarkedYAMLError` subclass; which subclass for which error is **Undecided**,
-  so catch `YAMLError` or `MarkedYAMLError`. Messages say which rule was broken.
+  a `MarkedYAMLError` subclass: `ScannerError` for malformed
+  scalars, escapes, block scalar headers and tabs in indentation; `ParserError`
+  for document structure and excluded YAML features; `ConstructorError` for
+  duplicate keys. Catch `YAMLError` or `MarkedYAMLError` to handle them all.
+  Messages say which rule was broken.
 - **Dump:** input that cannot be written raises `RepresenterError`.
 - `Mark` has PyYAML's attributes (`name`, `index`, `line`, `column`, `buffer`,
   `pointer`). `line` and `column` are 0-based, as in PyYAML; messages show them
@@ -206,7 +211,7 @@ record (**Proposed** names):
 
 | PyYAML | Why |
 |--------|-----|
-| `add_implicit_resolver`, `add_path_resolver` | Resolving scalars to other types is what YAYS rules out (SPEC §11.1). They raise an error. |
+| `add_implicit_resolver`, `add_path_resolver` | Resolving scalars to other types is what YAYS rules out (SPEC §11.1). They raise `NotImplementedError`. |
 | `YAMLObject` | It works through tags, which YAYS does not have. Instances are refused on dump like any other unknown type. |
 | `add_constructor`, `add_multi_constructor` | **Undecided** (Phase 2). Constructors for custom tags could never run, since YAYS has no tags; constructors for standard tags would bring back typed scalars. |
 | `add_representer`, `add_multi_representer` | **Undecided** (Phase 2). |
@@ -225,4 +230,4 @@ settings (`indent()`, `width`, `default_flow_style`, `explicit_start`,
 - `__version__`: py-yays's version.
 - `__with_libyaml__`: always `False`.
 
-Supported Python versions are **Undecided**.
+Python 3.12 or later is required (DESIGN.md).

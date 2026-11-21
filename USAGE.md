@@ -3,9 +3,9 @@
 A guide to loading and dumping YAYS with py-yays, and to moving existing PyYAML
 code over. [API.md](API.md) is the full reference.
 
-**Status: planned.** There is no code yet, so these examples show the intended
-behavior. Names marked **Proposed** in API.md may still change, and warning and
-error messages are illustrative.
+**Status: in development.** These examples run against the Phase 1 code on
+`develop` (the test suite checks them). Names marked **Proposed** in API.md may
+still change, and warning and error messages are not part of the API.
 
 **Import name.** The import package is `yays`. The examples call it `yaml`,
 the way code switching from PyYAML would import it (`import yays as yaml`).
@@ -217,6 +217,9 @@ The differences in one place:
 | Dumping `bytes`, `set`, `date`, `datetime` | `!!binary`, `!!set`, timestamps | `RepresenterError` |
 | Dumping the same list or dict twice | anchor and alias (`&id001`) | written twice |
 | Long strings on dump | folded across lines at `width` | kept on one line |
+| Key order on dump | sorted (`sort_keys=True`) | input order (`sort_keys=False`) |
+| Multi-line strings on dump | double-quoted with `\n` | literal block scalar (`\|`) |
+| A root scalar on dump | followed by `...` | no document end marker |
 | `add_constructor`, `add_representer`, `YAMLObject` | supported | not supported, or not yet decided (API.md) |
 
 ## Migrating from ruamel.yaml

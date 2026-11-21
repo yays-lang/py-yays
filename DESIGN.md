@@ -4,8 +4,9 @@ Why py-yays behaves the way it does, and the implementation-defined behavior the
 specification requires implementations to document. The specification
 (`SPEC.md` in the `yays-spec` repository) is normative.
 
-**Status: planned.** Nothing is implemented yet. Decisions are recorded here as
-they are made; open ones are tracked in `yays-project/py-yays/TODO.md`. The other
+**Status: in development.** Phase 1 is implemented on `develop`. Decisions are
+recorded here as they are made; those marked proposed are implemented but not yet
+confirmed. Open ones are tracked in `yays-project/py-yays/TODO.md`. The other
 documents are listed in the [README](README.md#documentation).
 
 ## Goals
@@ -66,6 +67,63 @@ pipeline. YAYS's grammar is small enough for an auditable recursive-descent
 parser, and a parser that knows the excluded features can name them in its
 errors. See ARCHITECTURE.md.
 
+### Python 3.12 or later
+
+`warnings.warn(skip_file_prefixes=...)`, new in 3.12, attributes cast and
+surrogate-pair warnings to the caller's line however deep inside py-yays they are
+raised, without counting stack frames.
+
+### Which error class
+
+PyYAML's exception classes are kept so existing `except` clauses work (API.md).
+Each load error raises the class nearest to PyYAML's for the same kind of problem:
+
+| Class | Raised for |
+|-------|------------|
+| `ReaderError` | Encodings other than UTF-8, invalid UTF-8, characters not allowed raw, a byte order mark after the start, a lone CR |
+| `ScannerError` | Malformed scalars (unterminated quotes, bad escapes, surrogates, plain scalars that end with `:` or span lines), block scalar headers, tabs in indentation |
+| `ParserError` | Document structure (markers, directives, empty documents, indentation, flow syntax) and the YAML features YAYS excludes (anchors, tags, explicit keys, ...) |
+| `ConstructorError` | Duplicate keys |
+
+### Keys are dumped in input order by default
+
+`sort_keys` defaults to `False`, where PyYAML's default is `True`: SPEC §3.3 says
+dumpers SHOULD keep the input's order unless the caller asks for another.
+`sort_keys=True` sorts after casting, so a mapping with both `int` and `str` keys
+sorts as strings instead of being left unsorted, as PyYAML does.
+
+### Output that YAML 1.1 processors read the same way
+
+SPEC §12.4 rule 10 asks dumpers to prefer output that PyYAML and other YAML 1.1
+processors read with the same structure. Beyond the escapes that rule names, the
+yays mode therefore:
+
+- never writes a raw tab outside a literal block scalar: such strings are
+  double-quoted, with `\t`;
+- quotes strings that contain `?` or start with `:` inside flow collections, where
+  PyYAML ends a plain scalar at `?` and rejects a leading `:`;
+- never writes an indentation indicator on a block scalar at the root, where
+  PyYAML counts it from 0 rather than −1; such strings are double-quoted;
+- quotes keys that YAML 1.2 would read as null (`'null': x`), so other processors
+  do not load them as null keys (SPEC Appendix B, Q9).
+
+The round-trip tests load the output with PyYAML's `BaseLoader` to check this.
+
+### Multi-line strings are literal block scalars
+
+PyYAML writes a multi-line string as a double-quoted scalar with `\n` escapes
+or as a multi-line quoted scalar, which YAYS does not permit. py-yays writes a
+literal block scalar (`|`) wherever one represents the string exactly, with the
+chomping indicator that keeps its trailing line breaks, and double quotes
+otherwise (for example when the string holds a CR or a character that needs an
+escape).
+
+### Root scalars get no document end marker
+
+PyYAML writes a root scalar followed by `...`. SPEC §6.2 rule 5 says dumpers
+SHOULD NOT write markers unless asked, so py-yays writes `x` alone, unless
+`explicit_end=True`.
+
 ### Names
 
 Public names that contain the format's name are costly to change, so they are kept
@@ -82,9 +140,9 @@ The spec leaves these to each implementation and requires them to be documented.
 | Topic | Spec | py-yays |
 |-------|------|--------|
 | Float text | §12.2.1 | `repr()`: the shortest text that converts back to exactly the same binary64 `float`. Meets rule 3. |
-| Subclasses of accepted types (`OrderedDict`, `IntEnum`, ...) | §12.1 rule 5 | Not decided yet. |
-| Limits (document size, nesting depth, scalar length, ...) | §13.4 | Not decided yet. Python's own limit on converting large `int`s to strings (`sys.get_int_max_str_digits()`, 4300 digits by default) applies when dumping unless py-yays works around it. |
-| Keeping comments | §12.4 rule 8 | Not decided yet. |
-| json-mode layout | §12.6 rule 7 | Proposed: as `json.dumps`, controlled by `indent` (API.md). |
+| Subclasses of accepted types (`OrderedDict`, `IntEnum`, ...) | §12.1 rule 5 | Refused with `RepresenterError`: only the exact types are accepted, as in PyYAML's `safe_dump`. |
+| Limits (document size, nesting depth, scalar length, ...) | §13.4 | Collections may be nested at most 127 levels deep, on load and on dump. Dumping an `int` with more digits than `sys.get_int_max_str_digits()` allows (4300 by default) raises `RepresenterError`. Nothing else is limited, beyond available memory. |
+| Keeping comments | §12.4 rule 8 | Comments are discarded on load and never written. Whether a ruamel.yaml-style API keeps them is not decided yet. |
+| json-mode layout | §12.6 rule 7 | As `json.dumps`: one line with `, ` and `: ` separators when `indent` is `None` (the default), otherwise one entry per line indented by `indent` spaces. Proposed. |
 | Reports for a document that is then rejected | §11.3 (see IMPLEMENTING.md, "Reporting") | Casts and pairs are reported as they are found, so some may be reported before the error. |
-| Open spec questions | Appendix B | py-yays follows the provisional answers until they are decided. |
+| Open spec questions | Appendix B | py-yays follows the provisional answers until they are decided: keys equal under the core schema are distinct (Q9), and the dumper quotes null-like keys and, with `quote_typed_strings=True`, typed-looking keys; raw C1 controls and U+FEFF in quoted scalars are rejected (Q10); `\U` escapes above U+10FFFF are errors (Q11); a leading byte order mark does not count towards columns (Q12); tabs before a flow node on the line after its key or `-` are rejected (Q14). |

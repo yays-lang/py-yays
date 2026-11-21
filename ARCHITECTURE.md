@@ -4,8 +4,8 @@ How py-yays is put together, for contributors. [API.md](API.md) describes what
 users see, [DESIGN.md](DESIGN.md) why it behaves that way, and the specification
 (`SPEC.md` in the `yays-spec` repository) what the format is.
 
-**Status: proposed.** There is no code yet. This is the planned structure, to be
-confirmed (see `yays-project/py-yays/TODO.md`) and kept current as code lands.
+**Status: implemented for Phase 1.** The code under `src/yays/` follows this
+structure; keep this document current as it changes.
 
 ## Overview
 
@@ -88,11 +88,14 @@ YAYS does not need. The cost is that PyYAML's low-level APIs (`scan`, `parse`,
    - Refuses strings with unpaired surrogates (SPEC §12.4 rule 9).
 2. **Emitter.** Writes the nodes in the chosen mode:
    - **yays mode** (SPEC §12.5): block style for non-empty collections unless the
-     caller asks for flow style, `{}` and `[]` when empty. For each scalar, the
-     first style that represents it exactly, in PyYAML's order of preference:
-     plain, single-quoted, double-quoted with escapes; literal block scalars for
-     multi-line values where SPEC §9.4 can represent them exactly. Typed-looking
-     strings are quoted when the caller asks.
+     caller asks for flow style, `{}` and `[]` when empty, and PyYAML's layout
+     (a sequence at its key's indentation, compact collections after `-`). For
+     each scalar, the first style that represents it exactly, in PyYAML's order
+     of preference: plain, single-quoted, double-quoted with escapes; literal
+     block scalars for multi-line values where SPEC §9.4 can represent them
+     exactly. Plain is chosen only when `schema.can_be_plain` says the parser
+     reads it back unchanged. Typed-looking strings are quoted when the caller
+     asks. DESIGN.md lists the extra quoting that keeps YAML 1.1 readers in step.
    - **json mode** (SPEC §12.6): a JSON text, with every scalar except null as a
      JSON string and only the escapes JSON and YAML share.
    - In both: escapes characters that are not allowed raw (SPEC §12.4 rule 5,
@@ -107,16 +110,17 @@ A `Reporter` belongs to one call. It has one method per kind of report: casts an
 surrogate pairs.
 
 - The first report of each kind calls `warnings.warn` with `CastWarning` or
-  `SurrogatePairWarning`, attributed to the caller's line (using
-  `skip_file_prefixes` if the minimum Python version allows it, otherwise a
-  computed `stacklevel`).
+  `SurrogatePairWarning`, attributed to the caller's line with
+  `skip_file_prefixes` (Python 3.12+), which skips every frame inside the package.
 - Every report emits one INFO record on the package logger. The structured
   details go in the record's `extra` attributes (see API.md), so handlers do not
   need to parse the message.
-- Reports are made as they are found. A document rejected later in the same call
-  may therefore already have produced a warning and records, but no data is
-  returned. If the caller's warning filter turns the warning into an error, the
-  call stops at the first cast.
+- Reports are made as they are found: surrogate pairs by the parser, casts by
+  the constructor, which runs only after the whole document has parsed. A
+  document rejected later in the same call (a duplicate key, or a surrogate pair
+  followed by a syntax error) may therefore already have produced a warning and
+  records, but no data is returned. If the caller's warning filter turns the
+  warning into an error, the call stops at the first cast.
 
 ## Errors
 
@@ -134,11 +138,12 @@ wrapper.
 
 ## Module layout
 
-Proposed. The import package is `yays`.
+The import package is `yays`, in a `src` layout.
 
 ```text
-yays/
+src/yays/
     __init__.py       public API: PyYAML-compatible functions and re-exports
+    core.py           the core load and dump functions, dump keyword checks
     error.py          YAMLError hierarchy, Mark
     reporting.py      CastWarning, SurrogatePairWarning, Reporter, logger
     reader.py         decoding, character checks, lines and positions
@@ -150,8 +155,14 @@ yays/
     emitter.py        nodes → text, yays and json modes
     loader.py         PyYAML-compatible Loader classes
     dumper.py         PyYAML-compatible Dumper classes
-    ruamel_compat.py  ruamel.yaml-style YAML class (Phase 2)
+    ruamel_compat.py  ruamel.yaml-style YAML class (Phase 2, not written yet)
 ```
+
+The parser is a `Parser` class with one method per grammar production in SPEC
+Appendix A. Block-context methods leave `self.ln` at the first line after their
+node; flow-context methods return the position after theirs. Quoted scalars
+are cached by position, because a line is scanned once to see whether it starts
+with a key and again to parse it, and a surrogate pair must be reported once.
 
 Every source file starts with `# SPDX-License-Identifier: LGPL-3.0-or-later`.
 
@@ -166,4 +177,7 @@ Every source file starts with `# SPDX-License-Identifier: LGPL-3.0-or-later`.
   SPEC §2.4, py-yays and PyYAML give the same nesting and the same sequence
   lengths.
 - Reporting: exactly one warning per call and one record per cast or pair.
-- The test framework is not chosen yet.
+- Framework: pytest, with one test file per spec area under `tests/`. The round
+  trip uses seeded random data built from awkward strings, in both modes and
+  with several options, and checks json-mode output with `json.loads`. The
+  `>>>` examples in USAGE.md run as doctests.
