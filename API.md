@@ -227,6 +227,13 @@ settings (`indent()`, `width`, `default_flow_style`, `explicit_start`,
 ruamel.yaml does. Whether `typ="rt"` keeps comments through a load and dump is
 **Undecided**.
 
+## The `json` module
+
+Phase 2. `yays.json` will mirror Python's `json` module (`dumps`, `dump`,
+`loads`, `load`) and always write json mode (SPEC §12.6): every number and
+boolean becomes a JSON string, and casts are reported as for `safe_dump`. How
+its keywords map is **Undecided** (`yays-project/py-yays/TODO.md`).
+
 ## Module attributes
 
 - `__version__`: py-yays's version.
