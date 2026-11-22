@@ -4,7 +4,7 @@ How py-yays is put together, for contributors. [API.md](API.md) describes what
 users see, [DESIGN.md](DESIGN.md) why it behaves that way, and the specification
 (`SPEC.md` in the `yays-spec` repository) what the format is.
 
-**Status: implemented for Phase 1.** The code under `src/yays/` follows this
+**Status: implemented for Phase 1.** The code under `yays/` follows this
 structure; keep this document current as it changes.
 
 ## Overview
@@ -138,10 +138,10 @@ wrapper.
 
 ## Module layout
 
-The import package is `yays`, in a `src` layout.
+The import package is `yays`.
 
 ```text
-src/yays/
+yays/
     __init__.py       public API: PyYAML-compatible functions and re-exports
     core.py           the core load and dump functions, dump keyword checks
     error.py          YAMLError hierarchy, Mark

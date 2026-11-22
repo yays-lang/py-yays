@@ -10,13 +10,13 @@ invariants, the repo layout and the branching process; read it first, and read
 python3 -m venv .venv && .venv/bin/pip install -e '.[test,lint]'   # once
 .venv/bin/pytest                    # all tests (warnings are errors)
 .venv/bin/pytest tests/test_flow.py # one spec area
-.venv/bin/ruff check src tests      # lint
-.venv/bin/ruff format src tests     # format
+.venv/bin/ruff check yays tests      # lint
+.venv/bin/ruff format yays tests     # format
 ```
 
 ## Layout
 
-- `src/yays/`: the package (module map in `ARCHITECTURE.md`). Every source file
+- `yays/`: the package (module map in `ARCHITECTURE.md`). Every source file
   starts with `# SPDX-License-Identifier: LGPL-3.0-or-later`.
 - `tests/`: one file per spec area; `tests/helpers.py` has `load`, `dump`,
   `rejects` and `reports`. Each test cites the rule it checks (`SPEC §8.2 rule 4`).
