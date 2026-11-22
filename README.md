@@ -38,8 +38,8 @@ All of them describe planned behavior until the first release.
 python3 -m venv .venv
 .venv/bin/pip install -e '.[test,lint]'
 .venv/bin/pytest                  # tests, grouped by spec section
-.venv/bin/ruff check src tests    # lint
-.venv/bin/ruff format src tests   # format
+.venv/bin/ruff check yays tests    # lint
+.venv/bin/ruff format yays tests   # format
 ```
 
 ## License
