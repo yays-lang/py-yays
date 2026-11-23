@@ -90,6 +90,9 @@ class _YaysEmitter:
         #: Round-trip mode: the comments and styles of each collection, by the id
         #: of the collection in the tree (``representer.represent``).
         self.formats = formats or {}
+        #: Where the last block scalar ended: (index of the line after it in the
+        #: output, the column its lines start at, whether it keeps trailing breaks).
+        self.after_block: tuple[int, int, bool] | None = None
         indent = options.indent
         self.step = indent if isinstance(indent, int) and 1 < indent < 10 else 2
         #: ruamel.yaml writes a scalar or flow item at its item column; PyYAML one
@@ -304,15 +307,30 @@ class _YaysEmitter:
 
     # -- comments (round-trip mode) -------------------------------------------------
 
-    @staticmethod
-    def comment_lines(lines: list[Line], base: int, out: list[str]) -> None:
+    def block_lines(self, head: str, lines: list[str], out: list[str], indent: int) -> None:
+        """Append a block scalar's lines and remember where it ended."""
+        out.extend(lines)
+        if lines or head[:1] in ("|", ">"):
+            self.after_block = (len(out), indent, "+" in head)
+
+    def comment_lines(self, lines: list[Line], base: int, out: list[str]) -> None:
         """Write comment and blank lines, each at its column relative to ``base``
-        (or absolute), never left of column 0."""
+        (or absolute), never left of column 0. Right after a block scalar, a
+        comment line goes left of the scalar's lines and a keep scalar gets no
+        blank lines, so neither is read as part of it (API.md, "Dumping")."""
+        guard = self.after_block if self.after_block and self.after_block[0] == len(out) else None
         for line in lines:
             if not line.text:
+                if guard is not None and guard[2]:
+                    continue
                 out.append("")
+                if guard is not None:
+                    guard = (len(out), guard[1], guard[2])
                 continue
             column = line.column if line.absolute else base + line.column
+            if guard is not None:
+                column = min(column, guard[1] - 1)
+                guard = None
             out.append(" " * max(column, 0) + line.text)
 
     @staticmethod
@@ -348,7 +366,7 @@ class _YaysEmitter:
         elif value is None or isinstance(value, str):
             head, lines = self.block_scalar_or_inline(value, n, n + self.map_indent)
             out.append(f"{prefix} {head}")
-            out.extend(lines)
+            self.block_lines(head, lines, out, n + self.map_indent)
         elif not value or self.use_flow(value):
             out.extend(self.flow(value, f"{prefix} ", n))
         elif isinstance(value, dict):
@@ -377,9 +395,16 @@ class _YaysEmitter:
         elif value is None or isinstance(value, str):
             head, lines = self.block_scalar_or_inline(value, dash, col)
             out.append(f"{inline}{head}")
-            out.extend(lines)
+            self.block_lines(head, lines, out, col)
         elif not value or self.use_flow(value):
             out.extend(self.flow(value, inline, dash))
+        elif entry is not None and entry.eol is not None:
+            # The '-' keeps its own comment: the collection goes below it.
+            out.append(prefix)
+            if isinstance(value, dict):
+                self.mapping(value, col, out)
+            else:
+                self.sequence(value, col, out)
         elif isinstance(value, dict):
             # Compact collection on the line of the "-" (SPEC §7.3 rule 3).
             self.mapping(value, col, out, pad)

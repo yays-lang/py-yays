@@ -33,6 +33,26 @@ def _check_string(text: str, path: tuple[object, ...], what: str) -> None:
         )
 
 
+def _cast(value: object, path: tuple[object, ...], is_key: bool, reporter: Reporter) -> str:
+    """Cast an ``int``, ``float`` or ``bool`` to its string and report it (SPEC §12.2)."""
+    kind = type(value)
+    if kind is bool:
+        text = "true" if value else "false"
+    elif kind is int:
+        try:
+            text = str(value)
+        except ValueError:
+            raise RepresenterError(
+                f"the integer at {format_path(path)} has more digits than Python "
+                f"converts to a string (sys.get_int_max_str_digits() is "
+                f"{sys.get_int_max_str_digits()}; SPEC §13.4)"
+            ) from None
+    else:
+        text = repr(value)
+    reporter.cast(Cast("dump", is_key, value, kind, path=path))
+    return text
+
+
 def represent(
     data: object,
     reporter: Reporter,
@@ -48,24 +68,6 @@ def represent(
     active: set[int] = set()
     roundtrip = formats is not None
 
-    def cast(value: object, path: tuple[object, ...], is_key: bool) -> str:
-        kind = type(value)
-        if kind is bool:
-            text = "true" if value else "false"
-        elif kind is int:
-            try:
-                text = str(value)
-            except ValueError:
-                raise RepresenterError(
-                    f"the integer at {format_path(path)} has more digits than Python "
-                    f"converts to a string (sys.get_int_max_str_digits() is "
-                    f"{sys.get_int_max_str_digits()}; SPEC §13.4)"
-                ) from None
-        else:
-            text = repr(value)
-        reporter.cast(Cast("dump", is_key, value, kind, path=path))
-        return text
-
     def walk(value: object, path: tuple[object, ...], depth: int) -> Tree:
         kind = type(value)
         if kind is str or (roundtrip and isinstance(value, ScalarString)):
@@ -78,7 +80,7 @@ def represent(
         if value is None:
             return None
         if kind is bool or kind is int or kind is float:
-            return cast(value, path, False)
+            return _cast(value, path, False, reporter)
         if kind is dict or kind is list or kind is tuple:
             if depth >= MAX_DEPTH:
                 raise RepresenterError(
@@ -117,7 +119,7 @@ def represent(
                 _check_string(key, path, "key of the mapping")  # type: ignore[arg-type]
                 text = key
             elif kind is bool or kind is int or kind is float:
-                text = cast(key, path, True)
+                text = _cast(key, path, True, reporter)
             elif key is None:
                 raise RepresenterError(
                     f"the mapping at {format_path(path)} has the key None; keys cannot "

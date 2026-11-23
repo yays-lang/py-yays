@@ -75,7 +75,10 @@ def _comment_text(comment: str) -> str:
 
 
 def _lines(comment: str, indent: int) -> list[Line]:
-    return [Line(_comment_text(text), indent, True) for text in comment.split("\n")]
+    return [
+        Line(_comment_text(text), indent, True) if text else Line("")
+        for text in comment.rstrip("\n").split("\n")
+    ]
 
 
 def _keep_style(old: object, new: object) -> object:
@@ -102,6 +105,11 @@ class _Commented:
         if comment == "":
             entry.eol = None
             return
+        if "\n" in comment.rstrip("\n") or "\r" in comment:
+            raise ValueError(
+                "an end-of-line comment is one line; this one has a line break "
+                '(API.md, "Round-trip mode")'
+            )
         entry.eol = Eol(_comment_text(comment), column, column is not None)
 
     def yaml_set_start_comment(self, comment: str, indent: int = 0) -> None:

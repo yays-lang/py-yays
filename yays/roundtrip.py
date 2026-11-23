@@ -61,8 +61,11 @@ class _Builder:
         self.lines = source.lines
         self.preserve_quotes = preserve_quotes
         self.anchors: list[_Anchor] = []
-        self.collections: list[tuple[Node, Format, int]] = []  # node, format, entry column
-        self.flows: list[Node] = []
+        #: Each block collection by id: (node, format, entry column, parent's id).
+        self.collections: dict[int, tuple[Node, Format, int, int | None]] = {}
+        #: For each line inside a flow collection that spans lines, the column
+        #: ranges that are inside it (comments there are not kept).
+        self.flow_ranges: dict[int, list[tuple[int, float]]] = {}
         self.ends: dict[int, int] = {}  # line -> where the content on it ends
         self.body: set[int] = set()  # lines inside block scalar bodies
         self.blank_ok: set[int] = set()  # blank lines after a clip or strip body
@@ -73,7 +76,7 @@ class _Builder:
     # -- data ------------------------------------------------------------------------
 
     def build(self, root: Node) -> object:
-        data = self.value(root, 0)
+        data = self.value(root, 0, None)
         if isinstance(data, (CommentedMap, CommentedSeq)) and not _is_flow(root):
             self.attach(root, data.yays_format)
         return data
@@ -96,19 +99,27 @@ class _Builder:
             return DoubleQuotedScalarString(node.value)
         return node.value
 
-    def value(self, node: Node, depth: int) -> object:
+    def flow(self, node: Node) -> None:
+        self.mark(node.end_line, node.end_column)
+        if node.end_line > node.line:
+            ranges = self.flow_ranges
+            ranges.setdefault(node.line, []).append((node.column, float("inf")))
+            for ln in range(node.line + 1, node.end_line):
+                ranges.setdefault(ln, []).append((-1, float("inf")))
+            ranges.setdefault(node.end_line, []).append((-1, node.end_column))
+
+    def value(self, node: Node, depth: int, parent: int | None) -> object:
         if isinstance(node, ScalarNode):
             return self.scalar(node, False)
         if isinstance(node, SequenceNode):
             seq = CommentedSeq()
             seq.yays_format.flow = node.flow
             if node.flow:
-                self.flows.append(node)
-                self.mark(node.end_line, node.end_column)
+                self.flow(node)
             else:
-                self.collections.append((node, seq.yays_format, node.column))
+                self.collections[id(node)] = (node, seq.yays_format, node.column, parent)
             for index, item in enumerate(node.items):
-                list.append(seq, self.value(item, depth + 1))
+                list.append(seq, self.value(item, depth + 1, id(node)))
                 entry = Entry(null=_null(item))
                 seq.yays_entries.append(entry)
                 if not node.flow:
@@ -118,13 +129,12 @@ class _Builder:
         mapping = CommentedMap()
         mapping.yays_format.flow = node.flow
         if node.flow:
-            self.flows.append(node)
-            self.mark(node.end_line, node.end_column)
+            self.flow(node)
         else:
-            self.collections.append((node, mapping.yays_format, node.column))
+            self.collections[id(node)] = (node, mapping.yays_format, node.column, parent)
         for key_node, value_node in node.pairs:
             key = self.scalar(key_node, True)
-            dict.__setitem__(mapping, key, self.value(value_node, depth + 1))
+            dict.__setitem__(mapping, key, self.value(value_node, depth + 1, id(node)))
             entry = mapping.yays_entries[key] = Entry(null=_null(value_node))
             if not node.flow:
                 self.anchor(key_node.line, key_node.column, depth, entry, mapping, node, value_node)
@@ -203,10 +213,7 @@ class _Builder:
         return None
 
     def in_flow(self, ln: int, col: int) -> bool:
-        return any(
-            (node.line, node.column) < (ln, col) < (node.end_line, node.end_column)
-            for node in self.flows
-        )
+        return any(lo < col < hi for lo, hi in self.flow_ranges.get(ln, ()))
 
     def attach(self, root: Node, root_format: Format) -> None:
         anchors: dict[int, list[_Anchor]] = {}
@@ -301,18 +308,19 @@ class _Builder:
 
     def closing(
         self, previous: _Anchor, following: _Anchor | None
-    ) -> list[tuple[Node, Format, int]]:
+    ) -> list[tuple[Node, Format, int, int | None]]:
         """The block collections that hold ``previous`` but end before
-        ``following``, deepest first."""
+        ``following``, deepest first: its collection and the ones around it."""
         stop = (following.line, following.column) if following else (len(self.lines) + 1, 0)
-        found = [
-            c
-            for c in self.collections
-            if (c[0].line, c[0].column) <= (previous.line, previous.column)
-            and (c[0].end_line, c[0].end_column) <= stop
-            and (previous.line, previous.column) < (c[0].end_line, c[0].end_column)
-        ]
-        found.sort(key=lambda c: c[2], reverse=True)
+        found = []
+        key: int | None = id(previous.owner_node)
+        while key is not None:
+            info = self.collections[key]
+            node = info[0]
+            if (node.end_line, node.end_column) > stop:
+                break
+            found.append(info)
+            key = info[3]
         return found
 
 
