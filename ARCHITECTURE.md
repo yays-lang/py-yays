@@ -166,7 +166,7 @@ yays/
     loader.py         PyYAML-compatible Loader classes
     dumper.py         PyYAML-compatible Dumper classes
     unsupported.py    the PyYAML names py-yays refuses, and the reason for each
-    ruamel_compat.py  ruamel.yaml-style YAML class (Phase 2, not written yet)
+    ruamel_compat.py  ruamel.yaml-style YAML class
 ```
 
 The parser is a `Parser` class with one method per grammar production in SPEC

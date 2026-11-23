@@ -26,6 +26,7 @@ change; they are tracked in `yays-project/py-yays/TODO.md`.
 | `compose`, `compose_all` and the node classes | Supported, with PyYAML's node shapes; scalars get the `str` or `null` tag. |
 | `scan`, `parse`, `emit`, `serialize`, `serialize_all` | Not supported; they raise `NotImplementedError`. |
 | `warnings()` | Supported: returns `{}`, as PyYAML's leftover does. |
+| ruamel.yaml's `YAML` | Supported for the common uses: see [ruamel.yaml](#ruamelyaml). |
 | — | New: `CastWarning`, `SurrogatePairWarning`, the `allow_surrogate_pairs`, `mode` and `quote_typed_strings` keywords. |
 
 ## Loading
@@ -306,19 +307,77 @@ record:
 
 ## ruamel.yaml
 
-Phase 2. The plan is the common `YAML` object surface: `YAML(typ=..., pure=...)`
-with `load`, `load_all`, `dump(data, stream)` and `dump_all`, the usual settings
-as attributes (`width`, `default_flow_style`, `explicit_start`,
-`allow_unicode`, `preserve_quotes`, ...), and `indent(mapping=, sequence=,
-offset=)`. Its defaults are those of `safe_dump`, not ruamel.yaml's, except that
-`typ="safe"` writes collections that hold only scalars in flow style, as
-ruamel.yaml does (DESIGN.md); `quote_typed_strings=True` quotes typed-looking
-strings as ruamel.yaml does. The default `typ` is `"rt"`, as in ruamel.yaml: it
-keeps comments, key order, collection and block-scalar styles, and with
-`preserve_quotes=True` quote styles, through a load and dump (DESIGN.md,
-"Comments are kept by `YAML()` in round-trip mode"). `typ` accepts `"rt"`,
-`"safe"`, `"base"`, `"unsafe"` and `"full"`; those other than `"rt"` all behave
-as `"safe"`, unlike ruamel.yaml's `base`.
+`yays.YAML` is ruamel.yaml's `YAML` object, for the common uses: change
+`from ruamel.yaml import YAML` to `from yays import YAML`. It loads and dumps
+YAYS exactly as the functions above do. Its defaults are those of `safe_dump`,
+not ruamel.yaml's, except for the flow style of `typ="safe"` (DESIGN.md, "The
+ruamel.yaml-style `YAML()` uses PyYAML's defaults, except flow style for
+`typ="safe"`").
+
+### `YAML(*, typ=None, pure=False, output=None, plug_ins=None)`
+
+- **typ**: `"rt"` (the default, also for `None`), `"safe"`, `"base"`,
+  `"unsafe"` or `"full"`, or a list holding one of them, as ruamel.yaml takes
+  it. The values other than `"rt"` behave as `"safe"`. Any other value raises
+  `ValueError`.
+- **pure**: accepted and ignored; py-yays is pure Python.
+- **output**, **plug_ins**: only `None`; anything else raises `ValueError`.
+
+`typ="rt"` will keep comments and styles (DESIGN.md, "Comments are kept by
+`YAML()` in round-trip mode"); until that lands, it loads plain `dict` and
+`list` values, as the other `typ` values do.
+
+### Methods
+
+| Method | py-yays |
+|--------|---------|
+| `load(stream)` | As `safe_load`, with this object's `allow_surrogate_pairs`. **stream** may also be a `pathlib.Path`, which is read as UTF-8 bytes. |
+| `load_all(stream)` | A generator that yields the one document, as `safe_load_all`. |
+| `dump(data, stream, *, transform=None)` | Writes `data` as `safe_dump` would with this object's settings, and returns `None`. **stream** is required, as in ruamel.yaml: `None` raises `TypeError`. A text stream receives `str`, a binary stream UTF-8 `bytes`, and a `pathlib.Path` is written as UTF-8. **transform**, if given, is called with the document's text and its result is written instead. |
+| `dump_all(documents, stream, *, transform=None)` | As `dump` for the one document of `documents`; none raises `ValueError`, more than one `NotImplementedError`, as `safe_dump_all`. |
+| `indent(mapping=None, sequence=None, offset=None)` | Sets `map_indent`, `sequence_indent` and `sequence_dash_offset`; an argument left `None` keeps the current value. Assigning a number, `yaml.indent = 4`, sets the mapping and sequence indentation to it and the offset to 0, as ruamel.yaml does. |
+| `compose(stream)`, `compose_all(stream)` | As `compose` and `compose_all`. |
+| `register_class(cls)` | Raises `NotImplementedError`, as `add_representer` does. |
+| `representer.add_representer(...)`, `constructor.add_constructor(...)` and their `multi` forms | Raise `NotImplementedError`, as the module-level functions do. |
+| `scan`, `parse`, `emit`, `serialize`, `serialize_all` | Raise `NotImplementedError`, as the module-level functions do. |
+
+### Settings
+
+Attributes, read at each `load` or `dump`:
+
+| Attribute | Default | py-yays |
+|-----------|---------|---------|
+| `default_flow_style` | `False`; `None` for `typ="safe"` and the values that behave as it | As the `safe_dump` keyword. `None` writes collections that hold only scalars in flow style (`a: [1, 2]`), as ruamel.yaml's `typ="safe"` does. |
+| `width` | `None` (80) | As the `safe_dump` keyword. |
+| `allow_unicode` | `False` (ruamel.yaml: `True`) | As the `safe_dump` keyword. |
+| `explicit_start`, `explicit_end` | `None` | As the `safe_dump` keywords. |
+| `default_style` | `None` | As the `safe_dump` keyword. |
+| `encoding` | `"utf-8"` | Only `"utf-8"` or `None`; it does not choose between `str` and `bytes`, the stream does. |
+| `line_break` | `None` | Only `None` or `"\n"`. |
+| `map_indent` | `None` (2) | The indentation of a mapping's keys under their parent key. |
+| `sequence_indent` | `None` (2) | The column of a sequence item's content, from the column of its parent key, or from 0 at the root. |
+| `sequence_dash_offset` | `0` | The column of a sequence item's `-`, counted the same way. `block_seq_indent` is the same attribute under its older name. |
+| `preserve_quotes` | `None` | Read by round-trip mode once it lands; no effect until then. |
+| `allow_duplicate_keys` | `False` | Only `False`: a mapping with a duplicate key is not YAYS (SPEC §3.2). |
+| `version` | `None` | Only `None`: YAYS has no `%YAML` directive (SPEC §6.3). |
+| `mode`, `quote_typed_strings`, `allow_surrogate_pairs`, `sort_keys` | `"yays"`, `False`, `True`, `False` | py-yays's own, as the `safe_dump` and `safe_load` keywords. |
+
+A setting outside these values raises `ValueError` at the next `load` or `dump`.
+ruamel.yaml's other settings (`canonical`, `top_level_colon_align`,
+`prefix_colon`, `compact_seq_seq`, `compact_seq_map`, ...) are not read;
+setting one has no effect on the output.
+
+Indentation follows ruamel.yaml: under a key at column *c*, a nested mapping's
+keys are at *c* + `map_indent`; a nested sequence's `-` is at *c* +
+`sequence_dash_offset` and each item starts at *c* + `sequence_indent`, but at
+least two columns after its `-` (`indent(mapping=2, sequence=4, offset=2)`
+writes `a:` then `  - x`). A sequence at the root, or in a sequence item, counts
+from column 0, or from the column where the item starts. A mapping in a sequence
+item starts on the line of its `-`, and a block scalar's lines start at its
+key's column plus `map_indent`, or at its item's column. Each of the three
+values is an integer from 0 to 9 (`map_indent` and `sequence_indent` from 1);
+`None` keeps the default. The PyYAML-style `indent=n` keyword is the same as
+`indent(mapping=n, sequence=n, offset=0)`.
 
 ## Module attributes
 

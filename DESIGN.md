@@ -200,6 +200,17 @@ sequence=4, offset=2)` is a common choice). In round-trip mode it keeps each
 collection's flow or block style and each block scalar's style as loaded, and
 with `preserve_quotes=True` each scalar's quote style. Decided 2026-11-22.
 
+Settings YAYS cannot honor are refused rather than ignored where honoring them
+would change what is read or written: `version` would write a `%YAML`
+directive and `allow_duplicate_keys=True` would accept documents that are not
+YAYS, so both raise `ValueError`. ruamel.yaml's layout settings that py-yays
+does not implement (`top_level_colon_align`, `prefix_colon`, the `compact_*`
+flags, ...) only change spacing, never what the document says, so they are
+not read; refusing them would break programs for no gain in correctness. As
+in ruamel.yaml, a sequence item starts at least two columns after its `-`,
+whatever the offset: closer, the `-` would not be followed by whitespace (SPEC
+§7.3 rule 1).
+
 ### More than one document is not implemented
 
 A YAYS stream holds exactly one document (SPEC §6.1). `dump_all` and

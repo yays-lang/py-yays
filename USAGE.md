@@ -222,13 +222,31 @@ The differences in one place:
 
 ## Migrating from ruamel.yaml
 
-Planned for Phase 2: the common `YAML()` object, `yaml.load(stream)` and
-`yaml.dump(data, stream)`, with `indent(mapping=, sequence=, offset=)`. Output
-follows PyYAML's defaults rather than ruamel.yaml's: non-ASCII characters are
-escaped unless `allow_unicode` is set, and strings such as `8080` are written
-plain. Pass `quote_typed_strings=True` to quote them as ruamel.yaml does.
+Change the import; the `YAML` object works as before for loading and dumping:
+
+```python
+>>> from yays import YAML   # was: from ruamel.yaml import YAML
+>>> import sys
+>>> y = YAML()
+>>> y.indent(mapping=2, sequence=4, offset=2)
+>>> data = y.load("servers:\n- name: alpha\n  port: 8080\n")
+>>> data
+{'servers': [{'name': 'alpha', 'port': '8080'}]}
+>>> y.dump(data, sys.stdout)
+servers:
+  - name: alpha
+    port: 8080
+
+```
+
+As everywhere in py-yays, `port` loads as the string `"8080"`. Output follows
+PyYAML's defaults rather than ruamel.yaml's: non-ASCII characters are escaped
+unless `allow_unicode` is set, and strings such as `8080` are written plain. Set
+`yaml.quote_typed_strings = True` to quote them as ruamel.yaml does.
 `YAML(typ="safe")` (and `"base"`, `"unsafe"`, `"full"`, which behave the same)
 writes collections of scalars in flow style, as ruamel.yaml does. The default,
 `typ="rt"`, will keep comments, key order and styles through a load and dump, as
 ruamel.yaml's does (DESIGN.md); the other `typ` values and the PyYAML-style
-functions drop comments.
+functions drop comments. `version`, `allow_duplicate_keys=True`, custom
+representers and constructors, and `register_class` are refused (API.md,
+"ruamel.yaml").
