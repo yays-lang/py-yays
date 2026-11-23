@@ -94,7 +94,14 @@ class TestConstructor:
         y = yays.YAML(typ=typ, pure=True)
         assert y.load("a: 1") == {"a": "1"}
 
-    @pytest.mark.parametrize("typ", ["string", "jinja2", "", ["safe", "rt"], ["nope"], 1])
+    @pytest.mark.parametrize(
+        ("typ", "flow"), [(["safe", "rt"], False), (["rt", "unsafe"], False), (["full"], None)]
+    )
+    def test_typ_lists(self, typ, flow):
+        # API.md: a list that holds "rt" means "rt", as in ruamel.yaml.
+        assert yays.YAML(typ=typ).default_flow_style is flow
+
+    @pytest.mark.parametrize("typ", ["string", "jinja2", "", [], ["safe", "nope"], ["nope"], 1])
     def test_other_typ_values_are_refused(self, typ):
         with pytest.raises(ValueError, match="typ"):
             yays.YAML(typ=typ)
@@ -187,6 +194,40 @@ class TestDump:
         path = tmp_path / "out.yays"
         y.dump({"a": "café"}, path)
         assert path.read_bytes() == "a: café\n".encode()
+
+    def test_encoding_none_writes_str(self):
+        y = yays.YAML()
+        y.encoding = None
+        written = []
+
+        class Writer:
+            def write(self, data):
+                written.append(data)
+
+        y.dump({"a": "b"}, Writer())
+        assert written == ["a: b\n"]
+
+    def test_a_stream_with_an_encoding_attribute_receives_str(self):
+        written = []
+
+        class Writer:
+            encoding = "utf-8"
+
+            def write(self, data):
+                written.append(data)
+
+        yays.YAML().dump({"a": "b"}, Writer())
+        assert written == ["a: b\n"]
+
+    def test_other_streams_receive_bytes(self):
+        written = []
+
+        class Writer:
+            def write(self, data):
+                written.append(data)
+
+        yays.YAML().dump({"a": "b"}, Writer())
+        assert written == [b"a: b\n"]
 
     def test_transform(self):
         out = io.StringIO()
@@ -324,6 +365,25 @@ class TestSettings:
         with pytest.raises(ValueError, match=name):
             y.load("a: b")
 
+    def test_load_checks_only_its_own_settings(self):
+        # API.md: load checks allow_duplicate_keys and version only.
+        y = yays.YAML()
+        y.width = "wide"
+        y.map_indent = 99
+        assert y.load("a: b") == {"a": "b"}
+
+    def test_dump_does_not_check_allow_duplicate_keys(self):
+        y = yays.YAML()
+        y.allow_duplicate_keys = True
+        y.dump({"a": "b"}, io.StringIO())
+
+    def test_misspelled_settings_are_accepted(self):
+        y = yays.YAML()
+        y.widht = 10
+        out = io.StringIO()
+        y.dump(NESTED, out)
+        assert out.getvalue() == dump(NESTED)
+
     @pytest.mark.parametrize(
         ("name", "value"),
         [
@@ -355,12 +415,19 @@ class TestIndent:
         y.indent(sequence=4)
         assert (y.map_indent, y.sequence_indent, y.sequence_dash_offset) == (4, 4, 2)
 
-    def test_assigning_a_number(self):
+    def test_assigning_a_number_is_a_fallback(self):
+        # API.md: used for map_indent and sequence_indent while they are None.
         y = yays.YAML()
-        y.indent(mapping=2, sequence=6, offset=4)
         y.indent = 4
-        assert (y.map_indent, y.sequence_indent, y.sequence_dash_offset) == (4, 4, 0)
-        assert ours(NESTED, indent=(4, 4, 0)) == dump(NESTED, indent=4)
+        assert (y.map_indent, y.sequence_indent, y.sequence_dash_offset) == (None, None, 0)
+        out = io.StringIO()
+        y.dump(NESTED, out)
+        assert out.getvalue() == ruamel_dump(NESTED, indent=(4, 4, 0))
+        y.indent(mapping=2, sequence=4, offset=2)
+        y.indent = 6
+        out = io.StringIO()
+        y.dump(NESTED, out)
+        assert out.getvalue() == ruamel_dump(NESTED, indent=(2, 4, 2))
 
     def test_block_seq_indent_is_the_offset(self):
         y = yays.YAML()
@@ -381,6 +448,10 @@ class TestIndent:
             "  - a\n  - b: c\n    d:\n      - e\n  -   - f\n      -   - g\n"
         )
         assert ours({"k": ["v", {"m": "n"}]}, indent=(1, 1, 0)) == "k:\n- v\n- m: n\n"
+        # The rest of the item counts from the item column (API.md), unlike
+        # ruamel.yaml's invalid output.
+        data = {"a": [{"k": "v", "m": "n"}, "t\nu\n"]}
+        assert ours(data, indent=(2, 2, 2)) == ("a:\n  - k: v\n    m: n\n  - |\n    t\n    u\n")
 
     @pytest.mark.parametrize("layout", LAYOUTS)
     def test_block_scalars_as_ruamel(self, layout):
@@ -388,8 +459,15 @@ class TestIndent:
         assert ours(data, indent=layout) == ruamel_dump(literal(data), indent=layout)
 
     @pytest.mark.parametrize("n", range(2, 10))
-    def test_pyyaml_indent_is_mapping_and_sequence_with_no_offset(self, n):
-        assert ours(NESTED, indent=(n, n, 0)) == dump(NESTED, indent=n)
+    def test_same_number_everywhere_as_ruamel(self, n):
+        assert ours(NESTED, indent=(n, n, 0)) == ruamel_dump(NESTED, indent=(n, n, 0))
+
+    def test_safe_dump_indent_keeps_pyyaml_layout(self):
+        # API.md: PyYAML writes '- x' and '-   - y' where ruamel.yaml writes
+        # '-   x' and '-   -   y'.
+        data = ["x", ["y"]]
+        assert dump(data, indent=4) == "- x\n-   - y\n"
+        assert ours(data, indent=(4, 4, 0)) == "-   x\n-   -   y\n"
 
     @pytest.mark.parametrize("layout", LAYOUTS + CLAMPED)
     def test_output_loads_back(self, layout):
@@ -418,6 +496,15 @@ class TestNotSupported:
     def test_representer_and_constructor_hooks(self, attribute, method):
         with pytest.raises(NotImplementedError, match="not supported"):
             getattr(getattr(yays.YAML(), attribute), method)(object, None)
+
+    def test_other_attributes_of_representer_have_no_effect(self):
+        y = yays.YAML()
+        y.representer.ignore_aliases = lambda data: True
+        y.constructor.something = 1
+        shared = ["x"]
+        out = io.StringIO()
+        y.dump({"a": shared, "b": shared}, out)
+        assert out.getvalue() == "a:\n- x\nb:\n- x\n"
 
     @pytest.mark.parametrize("name", ["scan", "parse", "emit", "serialize", "serialize_all"])
     def test_low_level_methods(self, name):
