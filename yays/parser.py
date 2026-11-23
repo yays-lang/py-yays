@@ -460,6 +460,7 @@ class Parser:
         self.enter(ln, m)
         node = SequenceNode(ln, m, indentless=shares_indent)
         while True:
+            node.item_lines.append(ln)
             value = self.parse_seq_value(ln, m)
             node.items.append(value)
             nxt = self.next_content(self.ln)

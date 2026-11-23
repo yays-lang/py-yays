@@ -39,6 +39,8 @@ class SequenceNode(Node):
     flow: bool = field(default=False, kw_only=True)
     #: A block sequence at the indentation of its mapping key (SPEC §7.2 rule 6).
     indentless: bool = field(default=False, kw_only=True)
+    #: The line of each item's ``-`` (block sequences), for round-trip mode.
+    item_lines: list[int] = field(default_factory=list, kw_only=True)
 
 
 @dataclass(slots=True)

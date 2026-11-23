@@ -148,8 +148,10 @@ def dump_options(
     )
 
 
-def dump(data: object, options: DumpOptions) -> str:
-    """Dump ``data`` as one YAYS document and return the text."""
+def dump(data: object, options: DumpOptions, roundtrip: bool = False) -> str:
+    """Dump ``data`` as one YAYS document and return the text. ``roundtrip``
+    (``YAML().dump``) also writes the comments and styles of the commented types."""
     reporter = Reporter()
-    tree = represent(data, reporter, options.sort_keys)
-    return emit(tree, options.emit)
+    formats: dict[int, tuple[object, object]] | None = {} if roundtrip else None
+    tree = represent(data, reporter, options.sort_keys, formats)
+    return emit(tree, options.emit, formats)  # type: ignore[arg-type]
