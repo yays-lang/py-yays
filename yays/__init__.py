@@ -13,7 +13,9 @@ import io
 from collections.abc import Iterable, Iterator
 from typing import IO, Any, NoReturn
 
+from . import comments as comments
 from . import core
+from . import scalarstring as scalarstring
 from .dumper import BaseDumper, CBaseDumper, CDumper, CSafeDumper, Dumper, SafeDumper
 from .error import (
     ComposerError,

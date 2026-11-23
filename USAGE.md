@@ -246,8 +246,21 @@ unless `allow_unicode` is set, and strings such as `8080` are written plain. Set
 `yaml.quote_typed_strings = True` to quote them as ruamel.yaml does.
 `YAML(typ="safe")` (and `"base"`, `"unsafe"`, `"full"`, which behave the same)
 writes collections of scalars in flow style, as ruamel.yaml does. The default,
-`typ="rt"`, will keep comments, key order and styles through a load and dump, as
+`typ="rt"`, keeps comments, key order and styles through a load and dump, as
 ruamel.yaml's does (DESIGN.md); the other `typ` values and the PyYAML-style
 functions drop comments. `version`, `allow_duplicate_keys=True`, custom
 representers and constructors, and `register_class` are refused (API.md,
 "ruamel.yaml").
+
+Comments survive a load and dump in round-trip mode, the default:
+
+```python
+>>> y = YAML()
+>>> doc = y.load("# servers\nport: 8080   # local only\nhost: example\n")
+>>> doc["port"] = "9090"
+>>> y.dump(doc, sys.stdout)
+# servers
+port: 9090   # local only
+host: example
+
+```

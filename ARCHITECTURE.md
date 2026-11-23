@@ -72,6 +72,16 @@ covers how py-yays realizes it in Python. In particular:
    `schema.py` (`loads_as_null`; keys are never null). Building the data it does
    not return costs time, but keeps one place that decides what is a valid
    document.
+7. **Round trip.** `YAML()` in round-trip mode runs steps 1 to 5 as well, then
+   `roundtrip.py` finds the comments from the node positions the parser
+   records. On a line outside a block scalar's body, a comment starts at the
+   first `#` at or after the end of the last node that ends on the line (from
+   the start of the line when none does) that starts the line or follows
+   whitespace: YAYS allows only indicators and whitespace there (SPEC §5).
+   Each comment attaches to an entry or to the root (API.md, "Round-trip
+   mode"), and the commented types are built from the tree with the comments,
+   styles and null spellings on them. The parser itself is unchanged, so
+   `load` pays nothing for round-trip mode.
 
 **Why not PyYAML's scanner, parser and composer?** YAYS's grammar is small: no
 tags, anchors, explicit keys, directives or multi-line flow scalars. A direct
@@ -83,6 +93,11 @@ since the parser builds a node tree; it is converted rather than exposed so
 that the parser's tree can stay small and private.
 
 ## Dump pipeline
+
+Round-trip mode passes the comments and styles of the commented types to the
+emitter beside the data, keyed by the collection they belong to; the emitter
+writes a comment where its entry is written, and a style where the value can
+still be written in it.
 
 1. **Representer.** Walks the input and builds nodes:
    - Dispatches on type, checking `bool` before `int` (SPEC §12.1 rule 6). Other
@@ -170,6 +185,9 @@ yays/
     dumper.py         PyYAML-compatible Dumper classes
     unsupported.py    the PyYAML names py-yays refuses, and the reason for each
     ruamel_compat.py  ruamel.yaml-style YAML class
+    roundtrip.py      round-trip mode: comments attached to nodes, commented data
+    comments.py       CommentedMap and CommentedSeq (public, ruamel.yaml's names)
+    scalarstring.py   the scalar string subclasses (public, ruamel.yaml's names)
 ```
 
 The parser is a `Parser` class with one method per grammar production in SPEC

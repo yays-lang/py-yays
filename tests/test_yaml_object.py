@@ -297,9 +297,10 @@ class TestFlowStyle:
 class TestSettings:
     def test_defaults(self):
         y = yays.YAML()
+        # allow_unicode is on in round-trip mode (API.md, "Round-trip mode").
         assert (y.width, y.allow_unicode, y.explicit_start, y.explicit_end) == (
             None,
-            False,
+            True,
             None,
             None,
         )
@@ -336,6 +337,7 @@ class TestSettings:
     def test_settings_as_safe_dump_keywords(self, settings):
         data = {"z": ["8080", "w" * 12, "é", None], "a": {"b": "true"}, "m": "x\ny"}
         y = yays.YAML()
+        y.allow_unicode = False  # safe_dump's default; round-trip mode's is True
         keywords = dict(settings)
         for name, value in settings.items():
             if name == "indent":

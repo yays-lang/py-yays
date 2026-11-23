@@ -309,10 +309,11 @@ record:
 
 `yays.YAML` is ruamel.yaml's `YAML` object, for the common uses: change
 `from ruamel.yaml import YAML` to `from yays import YAML`. It loads and dumps
-YAYS exactly as the functions above do. Its defaults are those of `safe_dump`,
-not ruamel.yaml's, except for the flow style of `typ="safe"` (DESIGN.md, "The
-ruamel.yaml-style `YAML()` uses PyYAML's defaults, except flow style for
-`typ="safe"`").
+YAYS as the functions above do, and in round-trip mode keeps comments and
+styles besides (see [Round-trip mode](#round-trip-mode)). Its defaults are those of `safe_dump`,
+not ruamel.yaml's, with two exceptions: the flow style of `typ="safe"`, and
+`allow_unicode`, on in round-trip mode (DESIGN.md, "The ruamel.yaml-style
+`YAML()` uses PyYAML's defaults, with two exceptions").
 
 ### `YAML(*, typ=None, pure=False, output=None, plug_ins=None)`
 
@@ -326,17 +327,17 @@ ruamel.yaml-style `YAML()` uses PyYAML's defaults, except flow style for
 - **pure**: accepted and ignored; py-yays is pure Python.
 - **output**, **plug_ins**: only `None`; anything else raises `ValueError`.
 
-`typ="rt"` will keep comments and styles (DESIGN.md, "Comments are kept by
-`YAML()` in round-trip mode"); until that lands, it loads plain `dict` and
-`list` values, as the other `typ` values do.
+`typ="rt"` keeps comments and styles through a load and dump (see [Round-trip
+mode](#round-trip-mode)); the other `typ` values load plain `dict`, `list` and
+`str` values.
 
 ### Methods
 
 | Method | py-yays |
 |--------|---------|
-| `load(stream)` | As `safe_load`, with this object's `allow_surrogate_pairs`. **stream** may also be a `pathlib.Path`, which is read as UTF-8 bytes. |
+| `load(stream)` | As `safe_load`, with this object's `allow_surrogate_pairs`; in round-trip mode the commented types (see [Round-trip mode](#round-trip-mode)). **stream** may also be a `pathlib.Path`, which is read as UTF-8 bytes. |
 | `load_all(stream)` | A generator that yields the one document, as `safe_load_all`; **stream** as for `load`. |
-| `dump(data, stream, *, transform=None)` | Writes `data` as `safe_dump` would with this object's settings, and returns `None`. **stream** is required, as in ruamel.yaml: `None` raises `TypeError`. A `pathlib.Path` is written as UTF-8. Otherwise, as in ruamel.yaml: with `encoding=None` the stream receives `str`; with `"utf-8"`, a stream that is an `io.TextIOBase` or has an `encoding` attribute receives `str`, and any other stream UTF-8 `bytes`. **transform**, if given, is called with the document's text and its result is written instead. |
+| `dump(data, stream, *, transform=None)` | Writes `data` as `safe_dump` would with this object's settings, with the comments and styles of the commented types, and returns `None`. **stream** is required, as in ruamel.yaml: `None` raises `TypeError`. A `pathlib.Path` is written as UTF-8. Otherwise, as in ruamel.yaml: with `encoding=None` the stream receives `str`; with `"utf-8"`, a stream that is an `io.TextIOBase` or has an `encoding` attribute receives `str`, and any other stream UTF-8 `bytes`. **transform**, if given, is called with the document's text and its result is written instead. |
 | `dump_all(documents, stream, *, transform=None)` | As `dump` for the one document of `documents`; none raises `ValueError`, more than one `NotImplementedError`, as `safe_dump_all`. |
 | `indent(mapping=None, sequence=None, offset=None)` | Sets `map_indent`, `sequence_indent` and `sequence_dash_offset`; an argument left `None` keeps the current value. Assigning a number, `yaml.indent = 4`, sets the indentation used for `map_indent` and `sequence_indent` while they are `None`, as ruamel.yaml does; it changes neither attribute. |
 | `compose(stream)`, `compose_all(stream)` | As `compose` and `compose_all`, with this object's `allow_surrogate_pairs`, `allow_duplicate_keys` and `version`; **stream** as for `load`. |
@@ -352,7 +353,7 @@ Attributes, read at each `load` or `dump`:
 |-----------|---------|---------|
 | `default_flow_style` | `False`; `None` for `typ="safe"` and the values that behave as it | As the `safe_dump` keyword. `None` writes collections that hold only scalars in flow style (`a: [1, 2]`), as ruamel.yaml's `typ="safe"` does. |
 | `width` | `None` (80) | As the `safe_dump` keyword; `YAML()` refuses a value that is not `None`, an `int` or a `float` (a `bool` included), where `safe_dump` passes it through. |
-| `allow_unicode` | `False` (ruamel.yaml: `True`) | As the `safe_dump` keyword. |
+| `allow_unicode` | `True` for `typ="rt"`, as in ruamel.yaml; `False` for the others | As the `safe_dump` keyword. |
 | `explicit_start`, `explicit_end` | `None` | As the `safe_dump` keywords. |
 | `default_style` | `None` | As the `safe_dump` keyword. |
 | `encoding` | `"utf-8"` | Only `"utf-8"` or `None`; see `dump` for which streams receive `str`. |
@@ -360,7 +361,7 @@ Attributes, read at each `load` or `dump`:
 | `map_indent` | `None` (2) | The indentation of a mapping's keys under their parent key. |
 | `sequence_indent` | `None` (2) | The column where a sequence item starts, counted from its parent key's column, from 0 at the root, or from the column of the item that holds the sequence. |
 | `sequence_dash_offset` | `0` | The column of a sequence item's `-`, counted the same way. `block_seq_indent` is the same attribute under its older name. |
-| `preserve_quotes` | `None` | Read by round-trip mode once it lands; no effect until then. |
+| `preserve_quotes` | `None` | Round-trip mode: when true, quoted scalars load as `SingleQuotedScalarString` or `DoubleQuotedScalarString` and are written back in their quotes. |
 | `allow_duplicate_keys` | `False` | Only `False`: a mapping with a duplicate key is not YAYS (SPEC §3.2). |
 | `version` | `None` | Only `None`: YAYS has no `%YAML` directive (SPEC §6.3). |
 | `mode`, `quote_typed_strings`, `allow_surrogate_pairs`, `sort_keys` | `"yays"`, `False`, `True`, `False` | py-yays's own, as the `safe_dump` and `safe_load` keywords. |
@@ -408,6 +409,133 @@ level of flow nesting past the column of the key or `-` before it (DESIGN.md,
 a literal one's would. In json mode (`mode = "json"`) the layout is
 `json.dumps`'s: `map_indent`, or the number assigned to `indent`, is its indent
 (one line while both are `None`), and the sequence settings are not used.
+
+### Round-trip mode
+
+`YAML()` with `typ="rt"` (the default) keeps what a person wrote around the
+data, so a program can load a file, change a value and write it back without
+losing the comments (DESIGN.md, "Comments are kept by `YAML()` in round-trip
+mode"). In this mode `allow_unicode` defaults to `True`, as in ruamel.yaml, so
+non-ASCII text comes back as written.
+
+**What `load` returns.** Mappings load as `yays.comments.CommentedMap` (a
+`dict` subclass) and sequences as `yays.comments.CommentedSeq` (a `list`
+subclass), in document order. Literal and folded block scalars load as
+`yays.scalarstring.LiteralScalarString` and `FoldedScalarString` (`str`
+subclasses); with `preserve_quotes` true, single- and double-quoted scalars and
+keys load as `SingleQuotedScalarString` and `DoubleQuotedScalarString`. Other
+scalars load as `str`, and null as `None`, as everywhere. The values compare
+equal to what `safe_load` returns. ruamel.yaml's module names are kept, so
+`from ruamel.yaml.comments import CommentedMap` becomes
+`from yays.comments import CommentedMap`.
+
+**Where a comment goes.** An *entry* is a key and its value in a block mapping,
+or an item of a block sequence.
+
+- *End-of-line comment*: a comment on the line where an entry starts (its key,
+  or its `-`) belongs to that entry. A `-` with an end-of-line comment and a
+  block collection below it is written that way, with the collection on the
+  following lines, so the two lines' comments stay apart. Where several entries start on one line
+  (`- a: 1  # c`, `- - x  # c`), it belongs to the innermost, as in ruamel.yaml.
+  Its column is kept relative to the entry's column.
+- *Comment lines and blank lines before an entry* belong to the entry that
+  follows them, with each comment's column relative to that entry's; on a line
+  where several entries start, to the outermost (the sequence item before
+  `- a: 1`).
+- *A comment line after the last entry of a nested collection*, before the next
+  entry of an enclosing collection, belongs to the next entry when it is
+  indented no further than that entry, which is the one it lines up with.
+  Otherwise it belongs to the deepest of the collections that end there whose
+  entries it is indented at least as far as, and is written after that
+  collection's last entry. An entry's column is its key's, or its `-`'s for a
+  sequence item, so in `s:` then `- x` then `# about b` then `b: 1` the comment
+  belongs to `b`. ruamel.yaml always gives such a line to the nested collection.
+- *Head comments*: the comment lines and blank lines before the first entry of
+  the document belong to the root collection, not to its first entry, so
+  deleting that entry keeps them, as in ruamel.yaml.
+- *Tail comments*: those after the last entry of the document belong to the
+  root collection and are written at the end, at their columns.
+- Blank lines after a literal or folded scalar count as blank lines before the
+  next entry.
+
+Not kept, as in ruamel.yaml: a comment after a key or `-` whose scalar or flow
+value is on the next line, and the comment lines between them (the value is
+written on the key's line); comments inside a flow collection, and in the head
+or tail of a document whose root is a flow collection or a scalar; comments on
+the `---` and `...` lines.
+
+**Styles kept**: each collection's flow or block style; each block scalar's
+style (`|` or `>`), and for a folded scalar the places its lines were folded,
+while its text is unchanged; each null's spelling (`null`, `~`, `Null`, `NULL`
+or empty); and with `preserve_quotes` each quoted scalar's and quoted key's
+quotes.
+
+**Byte for byte.** A document comes back unchanged when it has none of the
+following, which are rewritten:
+
+- indentation other than the object's layout (`indent()`; a comment line keeps
+  its column relative to its entry, never left of column 0);
+- spacing other than one space after `:`, after `-` (or the layout's), and
+  after `,` in a flow collection, and none inside its brackets;
+- a flow collection longer than `width` (it is wrapped), and a folded scalar
+  whose text changed (it is re-folded at `width`);
+- quotes without `preserve_quotes`, a quoted scalar that a plain one would
+  represent with `preserve_quotes` off, and escapes in double quotes that
+  stand for printable characters (`"\x41"` comes back as `A`);
+- a block scalar indentation indicator that is not needed, and a changed
+  folded scalar with a line that starts with a space (it is written literal);
+- whitespace before an end-of-line comment other than spaces (a tab is
+  written as spaces to the comment's column), and the spaces before a comment
+  that no longer fits after its value changed (it is written one space after
+  the value);
+- a byte order mark and CRLF line breaks (output is UTF-8 without a byte order
+  mark, with LF line breaks: SPEC §4);
+- the `---` and `...` markers (see `explicit_start` and `explicit_end`) and
+  trailing spaces;
+- anything listed above as not kept.
+
+**Changes to the data.** A new key or item is written with the object's
+settings and no comments. A deleted key or item takes its comments with it,
+except the head comments, which stay with the root. A scalar replaced under the
+same key or index keeps the entry's comments and its scalar style: assigning a
+plain `str` where a `LiteralScalarString` was stores a `LiteralScalarString`,
+as in ruamel.yaml, and a `None` keeps the null's spelling. A collection
+replaced by a plain `dict` or `list` is written by the object's settings.
+`CommentedSeq`'s `insert`, `append`, `extend`, `pop`, `remove`, `del` of one
+index, `sort` and `reverse` keep each item's comments with it; slice assignment,
+`del` of a slice, and any other change of a sequence's length (`*=`) drop that
+sequence's item comments. `+` and slices give plain lists. `CommentedMap`'s
+`update` and `setdefault` change entries as a `dict`'s do, keeping each
+remaining entry's comments. `copy.deepcopy` keeps
+comments and styles; `dict(...)` and `list(...)` copies do not.
+
+**Changing comments and styles.** As in ruamel.yaml:
+
+| Method | py-yays |
+|--------|---------|
+| `cm.insert(pos, key, value, comment=None)` | Inserts `key` at position `pos` of a `CommentedMap`, with `comment` as its end-of-line comment. |
+| `cm.yaml_add_eol_comment(comment, key, column=None)` | Sets the end-of-line comment of entry `key` (a key of a `CommentedMap`, an index of a `CommentedSeq`). `# ` is put before `comment` unless it starts with `#`. `column` is the column of the `#`; without it, the column of the previous entry's end-of-line comment in the same collection, if the value ends before it, else two spaces after the value. |
+| `cm.yaml_set_start_comment(comment, indent=0)` | Sets the comment lines before the first entry: one per line of `comment`, at column `indent`. On the root collection these are the head comments. |
+| `cm.yaml_set_comment_before_after_key(key, before=None, indent=0)` | Sets the comment lines before entry `key`, at column `indent`. Its `after` argument raises `NotImplementedError`. |
+| `cm.fa.set_flow_style()`, `cm.fa.set_block_style()`, `cm.fa.flow_style()` | Set the collection's style, or return `True`, `False` or `None` (not set: the object's `default_flow_style` decides). |
+
+Not provided: ruamel.yaml's comment attribute `ca`, through which ruamel.yaml
+code reads and removes comments (its layout is internal to ruamel.yaml and has
+changed between its versions); line-and-column data `lc` (the positions stop
+being true after the first edit); anchors and tags (`yaml_set_anchor`,
+`yaml_set_ctag`), which YAYS does not have. Unlike ruamel.yaml, which raises
+`IndexError`, setting an end-of-line comment to the empty string removes it.
+
+**Dumping.** `YAML().dump`, whatever its `typ`, writes these types with their
+comments and styles; the PyYAML-style functions refuse them with
+`RepresenterError`, as they refuse every subclass (DESIGN.md). Output is always
+YAYS (SPEC §12): a style that cannot represent a changed value is replaced by
+one that can, a comment is always written after whitespace (SPEC §5), and a
+comment or blank line right after a block scalar is written where it cannot be
+read as part of it: a comment line left of the scalar's lines, and no blank
+lines after a keep (`|+`, `>+`) scalar. A comment given to a method is one line
+per line of its text; an end-of-line comment with a line break raises
+`ValueError`.
 
 ## Module attributes
 

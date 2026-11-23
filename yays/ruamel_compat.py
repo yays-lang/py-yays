@@ -12,7 +12,7 @@ import pathlib
 from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
-from . import core
+from . import core, roundtrip
 from .nodes import Node
 from .unsupported import refuse
 
@@ -79,7 +79,9 @@ class YAML:
         rt = "rt" in self.typ
         self.default_flow_style: bool | None = False if rt else None
         self.width: float | None = None
-        self.allow_unicode: bool | None = False
+        # Round-trip mode writes non-ASCII text as it is, as ruamel.yaml does (the
+        # owner, 2026-11-23); the other modes keep PyYAML's default.
+        self.allow_unicode: bool | None = rt
         self.explicit_start: bool | None = None
         self.explicit_end: bool | None = None
         self.default_style: str | None = None
@@ -146,6 +148,12 @@ class YAML:
         self._check_load()
         if isinstance(stream, pathlib.Path):
             stream = stream.read_bytes()
+        if "rt" in self.typ:
+            return roundtrip.load(
+                stream,
+                allow_surrogate_pairs=bool(self.allow_surrogate_pairs),
+                preserve_quotes=bool(self.preserve_quotes),
+            )
         return core.load(stream, allow_surrogate_pairs=bool(self.allow_surrogate_pairs))
 
     def load_all(self, stream: object) -> Iterator[Any]:
@@ -211,7 +219,7 @@ class YAML:
         if stream is None:
             raise TypeError("dump needs a stream argument, as in ruamel.yaml")
         options = self._options()
-        text = core.dump(data, options)
+        text = core.dump(data, options, roundtrip=True)
         if transform is not None:
             text = transform(text)
         if isinstance(stream, pathlib.Path):

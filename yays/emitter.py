@@ -4,11 +4,25 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
+from .comments import Entry, Eol, Format, Line
 from .error import RepresenterError
-from .parser import MAX_KEY_LENGTH
+from .parser import MAX_KEY_LENGTH, Parser
 from .representer import Tree
+from .scalarstring import (
+    DoubleQuotedScalarString,
+    FoldedScalarString,
+    LiteralScalarString,
+    SingleQuotedScalarString,
+)
 from .schema import NOT_ALLOWED_RAW, can_be_plain, core_type
+
+#: Round-trip mode's comments and styles: for the id of each collection in the
+#: tree, its format and its entries (by key for a mapping, by index for a sequence).
+Formats = dict[int, tuple[Format, Any]]
+
+fold = Parser._fold
 
 __all__ = ["EmitOptions", "emit"]
 
@@ -71,8 +85,14 @@ def _key_length_check(written: str) -> str:
 
 
 class _YaysEmitter:
-    def __init__(self, options: EmitOptions) -> None:
+    def __init__(self, options: EmitOptions, formats: Formats | None = None) -> None:
         self.options = options
+        #: Round-trip mode: the comments and styles of each collection, by the id
+        #: of the collection in the tree (``representer.represent``).
+        self.formats = formats or {}
+        #: Where the last block scalar ended: (index of the line after it in the
+        #: output, the column its lines start at, whether it keeps trailing breaks).
+        self.after_block: tuple[int, int, bool] | None = None
         indent = options.indent
         self.step = indent if isinstance(indent, int) and 1 < indent < 10 else 2
         #: ruamel.yaml writes a scalar or flow item at its item column; PyYAML one
@@ -125,6 +145,10 @@ class _YaysEmitter:
         if text is None:
             return "null"
         style = self.options.default_style
+        if isinstance(text, DoubleQuotedScalarString):
+            style = '"'
+        elif isinstance(text, SingleQuotedScalarString):
+            style = "'"
         if style == '"':
             return self.double_quoted(text)
         raw = all(self._raw_ok(char) for char in text)
@@ -170,6 +194,9 @@ class _YaysEmitter:
         """A folded block scalar for ``text`` whose parent has indentation ``n``, or
         None where folding it would need more than the simple rules (DESIGN.md,
         "`default_style='>'` writes folded block scalars")."""
+        kept = self.folded_as_loaded(text, content_indent)
+        if kept is not None:
+            return kept
         if "\t" in text or text.startswith("\n") or self.literal(text, n, content_indent) is None:
             return None
         trailing = len(text) - len(text.rstrip("\n"))
@@ -194,6 +221,21 @@ class _YaysEmitter:
         chomping = "-" if trailing == 0 else ("" if trailing == 1 else "+")
         return ">" + chomping, lines + [""] * max(trailing - 1, 0)
 
+    def folded_as_loaded(self, text: str, content_indent: int) -> tuple[str, list[str]] | None:
+        """A folded scalar's lines as they were loaded, while they still fold to
+        its text (API.md, "Round-trip mode")."""
+        lines = getattr(text, "fold_lines", None)
+        if not lines or not all(line is None or all(map(self._raw_ok, line)) for line in lines):
+            return None
+        body = text.rstrip("\n")
+        if fold(lines) != body:
+            return None
+        trailing = len(text) - len(body)
+        chomping = "-" if trailing == 0 else ("" if trailing == 1 else "+")
+        pad = " " * content_indent
+        out = [pad + line if line else "" for line in lines]
+        return ">" + chomping, out + [""] * max(trailing - 1, 0)
+
     def block_scalar_or_inline(
         self, text: str | None, n: int, content_indent: int
     ) -> tuple[str, list[str]]:
@@ -201,6 +243,8 @@ class _YaysEmitter:
         starting at ``content_indent``."""
         if text is not None:
             style = self.options.default_style
+            if isinstance(text, (LiteralScalarString, FoldedScalarString)):
+                style = text.style
             # Plain and single-quoted scalars cannot hold a line break, so a
             # multi-line string is written literal unless double quotes are asked for.
             if style in ("|", ">") or (style != '"' and "\n" in text):
@@ -217,6 +261,9 @@ class _YaysEmitter:
     # -- collections ------------------------------------------------------------------
 
     def use_flow(self, value: dict | list) -> bool:
+        kept = self.formats.get(id(value))
+        if kept is not None and kept[0].flow is not None:
+            return kept[0].flow
         style = self.options.default_flow_style
         if style is None:
             items = value.values() if isinstance(value, dict) else value
@@ -258,13 +305,68 @@ class _YaysEmitter:
         write(value, base)
         return lines
 
-    def value(self, value: Tree, n: int, prefix: str, out: list[str]) -> None:
+    # -- comments (round-trip mode) -------------------------------------------------
+
+    def block_lines(self, head: str, lines: list[str], out: list[str], indent: int) -> None:
+        """Append a block scalar's lines and remember where it ended."""
+        out.extend(lines)
+        if lines or head[:1] in ("|", ">"):
+            self.after_block = (len(out), indent, "+" in head)
+
+    def comment_lines(self, lines: list[Line], base: int, out: list[str]) -> None:
+        """Write comment and blank lines, each at its column relative to ``base``
+        (or absolute), never left of column 0. Right after a block scalar, a
+        comment line goes left of the scalar's lines and a keep scalar gets no
+        blank lines, so neither is read as part of it (API.md, "Dumping")."""
+        guard = self.after_block if self.after_block and self.after_block[0] == len(out) else None
+        for line in lines:
+            if not line.text:
+                if guard is not None and guard[2]:
+                    continue
+                out.append("")
+                if guard is not None:
+                    guard = (len(out), guard[1], guard[2])
+                continue
+            column = line.column if line.absolute else base + line.column
+            if guard is not None:
+                column = min(column, guard[1] - 1)
+                guard = None
+            out.append(" " * max(column, 0) + line.text)
+
+    @staticmethod
+    def add_eol(out: list[str], index: int, eol: Eol, base: int, previous: int | None) -> int:
+        """Append an end-of-line comment to line ``index``; return its column."""
+        line = out[index]
+        if eol.column is None:
+            # As ruamel.yaml: under the previous entry's comment, else two spaces on.
+            column = previous if previous is not None and previous > len(line) else len(line) + 2
+        else:
+            column = eol.column if eol.absolute else base + eol.column
+        if column <= len(line):
+            column = len(line) + 1  # it no longer fits: one space (SPEC §5)
+        out[index] = line + " " * (column - len(line)) + eol.text
+        return column
+
+    @staticmethod
+    def null_spelling(entry: Entry | None, value: Tree) -> str | None:
+        if value is None and entry is not None and entry.null is not None:
+            return entry.null
+        return None
+
+    # -- collections, continued --------------------------------------------------------
+
+    def value(
+        self, value: Tree, n: int, prefix: str, out: list[str], entry: Entry | None = None
+    ) -> None:
         """Write the value of a mapping entry after ``prefix`` (the key and ``:``);
         ``n`` is the key's column."""
-        if value is None or isinstance(value, str):
+        null = self.null_spelling(entry, value)
+        if null is not None:
+            out.append(f"{prefix} {null}" if null else prefix)
+        elif value is None or isinstance(value, str):
             head, lines = self.block_scalar_or_inline(value, n, n + self.map_indent)
             out.append(f"{prefix} {head}")
-            out.extend(lines)
+            self.block_lines(head, lines, out, n + self.map_indent)
         elif not value or self.use_flow(value):
             out.extend(self.flow(value, f"{prefix} ", n))
         elif isinstance(value, dict):
@@ -274,17 +376,35 @@ class _YaysEmitter:
             out.append(prefix)
             self.sequence(value, n, out)
 
-    def item(self, value: Tree, dash: int, col: int, prefix: str, out: list[str]) -> None:
+    def item(
+        self,
+        value: Tree,
+        dash: int,
+        col: int,
+        prefix: str,
+        out: list[str],
+        entry: Entry | None = None,
+    ) -> None:
         """Write a sequence item after ``prefix`` (ending with its ``-`` at column
         ``dash``); the item starts at column ``col`` (API.md, "ruamel.yaml")."""
         pad = prefix + " " * (col - dash - 1)
         inline = pad if self.item_at_column else prefix + " "
-        if value is None or isinstance(value, str):
+        null = self.null_spelling(entry, value)
+        if null is not None:
+            out.append(inline + null if null else prefix)
+        elif value is None or isinstance(value, str):
             head, lines = self.block_scalar_or_inline(value, dash, col)
             out.append(f"{inline}{head}")
-            out.extend(lines)
+            self.block_lines(head, lines, out, col)
         elif not value or self.use_flow(value):
             out.extend(self.flow(value, inline, dash))
+        elif entry is not None and entry.eol is not None:
+            # The '-' keeps its own comment: the collection goes below it.
+            out.append(prefix)
+            if isinstance(value, dict):
+                self.mapping(value, col, out)
+            else:
+                self.sequence(value, col, out)
         elif isinstance(value, dict):
             # Compact collection on the line of the "-" (SPEC §7.3 rule 3).
             self.mapping(value, col, out, pad)
@@ -295,9 +415,21 @@ class _YaysEmitter:
         """Write a block mapping with its keys at ``col``; ``first``, if given, is
         the text before the first key on its line (``col`` characters)."""
         pad = " " * col
+        fmt, entries = self.formats.get(id(value), (None, {}))
+        if fmt is not None:
+            self.comment_lines(fmt.start, col, out)
+        previous: int | None = None
         for index, (key, item) in enumerate(value.items()):
+            entry = entries.get(key)
+            if entry is not None:
+                self.comment_lines(entry.before, col, out)
             lead = first if index == 0 and first is not None else pad
-            self.value(item, col, f"{lead}{self.key(key, False)}:", out)
+            start = len(out)
+            self.value(item, col, f"{lead}{self.key(key, False)}:", out, entry)
+            if entry is not None and entry.eol is not None:
+                previous = self.add_eol(out, start, entry.eol, col, previous)
+        if fmt is not None:
+            self.comment_lines(fmt.end, col, out)
 
     def sequence(self, value: list, base: int, out: list[str], first: str | None = None) -> None:
         """Write a block sequence counted from column ``base`` (its key's column, 0
@@ -305,9 +437,21 @@ class _YaysEmitter:
         is the text before ``base`` on the first item's line."""
         dash = base + self.dash_offset
         col = max(base + self.seq_indent, dash + 2)
+        fmt, entries = self.formats.get(id(value), (None, []))
+        if fmt is not None:
+            self.comment_lines(fmt.start, dash, out)
+        previous: int | None = None
         for index, item in enumerate(value):
+            entry = entries[index] if index < len(entries) else None
+            if entry is not None:
+                self.comment_lines(entry.before, dash, out)
             lead = first if index == 0 and first is not None else " " * base
-            self.item(item, dash, col, f"{lead}{' ' * (dash - base)}-", out)
+            start = len(out)
+            self.item(item, dash, col, f"{lead}{' ' * (dash - base)}-", out, entry)
+            if entry is not None and entry.eol is not None:
+                previous = self.add_eol(out, start, entry.eol, dash, previous)
+        if fmt is not None:
+            self.comment_lines(fmt.end, dash, out)
 
     def document(self, tree: Tree) -> str:
         out: list[str] = []
@@ -381,7 +525,8 @@ class _JsonEmitter:
         return self.node(tree, 0) + "\n"
 
 
-def emit(tree: Tree, options: EmitOptions) -> str:
+def emit(tree: Tree, options: EmitOptions, formats: Formats | None = None) -> str:
+    """Write ``tree``; ``formats`` carries round-trip mode's comments and styles."""
     if options.mode == "json":
         return _JsonEmitter(options).document(tree)
-    return _YaysEmitter(options).document(tree)
+    return _YaysEmitter(options, formats).document(tree)
