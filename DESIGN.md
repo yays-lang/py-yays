@@ -313,8 +313,8 @@ lines the program did not touch. So a program ported from ruamel.yaml that sets
 `indent(mapping=2, sequence=4, offset=2)` or `width = 4096` on a file already in
 that layout still gets the file back unchanged, and one that sets a different
 indentation re-indents it on purpose, visibly. `quote_typed_strings` is on in
-round-trip mode (the owner), so a changed value such as `"3.10"` is not written
-as the float `3.10`.
+round-trip mode (the owner, as SPEC §12.5 rule 4 allows a write-back), so a
+changed value such as `"3.10"` is not written as the float `3.10`.
 
 The unit is the entry, compared by value, key order and type with what was
 loaded, and only at the place it was loaded: the comments of changed entries are
