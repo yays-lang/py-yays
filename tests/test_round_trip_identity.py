@@ -63,6 +63,7 @@ DOCUMENTS = BASE + _random_documents()
 def variants(text: str) -> list[str]:
     """The document as written, with CR LF line breaks, with a byte order mark,
     and without its final line break."""
+    text = text.replace("\r\n", "\n")
     crlf = text.replace("\n", "\r\n")
     out = [text, crlf, "\ufeff" + text, "\ufeff" + crlf]
     if text.endswith("\n"):
