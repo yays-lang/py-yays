@@ -232,6 +232,10 @@ class TestAcceptsAndReportsAsLoad:
             compose(text)
         assert str(composed.value) == str(loaded.value)
 
+    def test_bad_encoding_is_a_reader_error(self):
+        with pytest.raises(yays.ReaderError):
+            compose(b"a: \xff")
+
     def test_duplicate_key_is_a_constructor_error(self):
         with pytest.raises(yays.ConstructorError, match="duplicate key"):
             compose("a: 1\na: 2")
@@ -422,6 +426,7 @@ class TestNotSupported:
             ("parse", {"Loader": yays.SafeLoader}),
             ("emit", {"stream": None, "Dumper": yays.SafeDumper, "indent": 2}),
             ("serialize", {"stream": None, "Dumper": yays.SafeDumper, "indent": 2}),
+            ("serialize_all", {"stream": None, "Dumper": yays.SafeDumper, "indent": 2}),
         ],
     )
     def test_low_level_functions_take_pyyaml_keywords(self, name, kwds):
