@@ -57,20 +57,30 @@ covers how py-yays realizes it in Python. In particular:
    because it knows their position. It recognizes the constructs YAYS excludes
    (anchors, tags, `?` keys, directives, ...) so it can say what is not permitted
    rather than reporting a generic syntax error.
-4. **Nodes.** Internal types: `MappingNode`, `SequenceNode` and `ScalarNode`
-   (text, style, position). They are not PyYAML's `yaml.nodes`.
+4. **Tree.** Internal types in `tree.py`: `MappingNode`, `SequenceNode` and
+   `ScalarNode` (text, style, flow or block, start and end position). They are
+   not PyYAML's `yaml.nodes`; `compose` converts them into those (step 6).
 5. **Constructor.** Walks the nodes and builds Python data. A plain scalar that is
    not a key and matches the null pattern becomes `None`; every other scalar
    becomes `str`. It reports casts (plain scalars, and plain keys, that the core
    schema would type, SPEC §11.2) and rejects duplicate keys (SPEC §3.2), citing
    the second key's position.
+6. **Composing.** `compose` runs steps 1 to 5, so it accepts, rejects and
+   reports exactly as `load` does, then converts the tree into the public node
+   classes of `nodes.py`, with YAYS's tags and PyYAML's marks, and discards the
+   data. The constructor and the converter decide null the same way, through
+   `schema.py` (`loads_as_null`; keys are never null). Building the data it does
+   not return costs time, but keeps one place that decides what is a valid
+   document.
 
 **Why not PyYAML's scanner, parser and composer?** YAYS's grammar is small: no
 tags, anchors, explicit keys, directives or multi-line flow scalars. A direct
 parser is easier to audit (DESIGN.md goal: strict input), gives specific messages
 for excluded YAML features, and avoids building token and event streams that
 YAYS does not need. The cost is that PyYAML's low-level APIs (`scan`, `parse`,
-`emit`, `serialize`) have no natural equivalent; see API.md.
+`emit`, `serialize`) have no natural equivalent; see API.md. `compose` does,
+since the parser builds a node tree; it is converted rather than exposed so
+that the parser's tree can stay small and private.
 
 ## Dump pipeline
 
@@ -142,18 +152,20 @@ The import package is `yays`.
 ```text
 yays/
     __init__.py       public API: PyYAML-compatible functions and re-exports
-    core.py           the core load and dump functions, dump keyword checks
+    core.py           the core load, compose and dump functions, dump keyword checks
     error.py          YAMLError hierarchy, Mark
     reporting.py      CastWarning, SurrogatePairWarning, Reporter, logger
     reader.py         decoding, character checks, lines and positions
     parser.py         recursive-descent parser, escapes, surrogate pairs
-    nodes.py          internal node types
+    tree.py           internal node tree built by the parser
+    nodes.py          public node classes of PyYAML's shape, for compose
     schema.py         null and cast patterns, plain-scalar rules (shared)
     constructor.py    nodes → Python data, casts, duplicate keys
     representer.py    Python data → nodes, casts, cycles, key collisions
     emitter.py        nodes → text, yays and json modes
     loader.py         PyYAML-compatible Loader classes
     dumper.py         PyYAML-compatible Dumper classes
+    unsupported.py    the PyYAML names py-yays refuses, and the reason for each
     ruamel_compat.py  ruamel.yaml-style YAML class (Phase 2, not written yet)
 ```
 

@@ -35,6 +35,14 @@ class Source:
             column = 0
         return Mark(self.name, self.offsets[line] + column, line, column)
 
+    def end_mark(self) -> Mark:
+        """The end of the stream: after the last line break, or after the last
+        character of a last line that has none."""
+        lines = self.lines
+        if self.text == "" or self.text.endswith("\n"):
+            return Mark(self.name, len(self.text), len(lines), 0)
+        return Mark(self.name, len(self.text), len(lines) - 1, len(lines[-1]))
+
 
 def _position(text: str, index: int) -> tuple[int, int]:
     line = text.count("\n", 0, index)

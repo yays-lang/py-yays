@@ -4,10 +4,10 @@
 from __future__ import annotations
 
 from .error import ConstructorError
-from .nodes import MappingNode, Node, ScalarNode, SequenceNode
 from .reader import Source
 from .reporting import Cast, Reporter
 from .schema import cast_type, loads_as_null
+from .tree import MappingNode, Node, ScalarNode, SequenceNode
 
 __all__ = ["construct"]
 

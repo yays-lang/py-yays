@@ -1,37 +1,58 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Internal node types produced by the parser.
-
-These are not PyYAML's ``yaml.nodes``. Positions are 0-based.
-"""
+"""The node classes ``compose`` returns, with the shape of PyYAML's ``yaml.nodes``
+(API.md, "Nodes")."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from .error import Mark
 
-__all__ = ["MappingNode", "Node", "ScalarNode", "SequenceNode"]
-
-#: Scalar styles: plain, single-quoted, double-quoted, literal, folded, and the
-#: empty scalar of an absent value (SPEC §7.2 rule 7).
-STYLES = ("plain", "'", '"', "|", ">", "")
+__all__ = ["CollectionNode", "MappingNode", "Node", "ScalarNode", "SequenceNode"]
 
 
-@dataclass(slots=True)
 class Node:
-    line: int
-    column: int
+    def __init__(
+        self, tag: str, value: object, start_mark: Mark | None, end_mark: Mark | None
+    ) -> None:
+        self.tag = tag
+        self.value = value
+        self.start_mark = start_mark
+        self.end_mark = end_mark
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}(tag={self.tag!r}, value={self.value!r})"
 
 
-@dataclass(slots=True)
 class ScalarNode(Node):
-    value: str
-    style: str
+    id = "scalar"
+
+    def __init__(
+        self,
+        tag: str,
+        value: str,
+        start_mark: Mark | None = None,
+        end_mark: Mark | None = None,
+        style: str | None = None,
+    ) -> None:
+        super().__init__(tag, value, start_mark, end_mark)
+        self.style = style
 
 
-@dataclass(slots=True)
-class SequenceNode(Node):
-    items: list[Node] = field(default_factory=list)
+class CollectionNode(Node):
+    def __init__(
+        self,
+        tag: str,
+        value: list,
+        start_mark: Mark | None = None,
+        end_mark: Mark | None = None,
+        flow_style: bool | None = None,
+    ) -> None:
+        super().__init__(tag, value, start_mark, end_mark)
+        self.flow_style = flow_style
 
 
-@dataclass(slots=True)
-class MappingNode(Node):
-    pairs: list[tuple[ScalarNode, Node]] = field(default_factory=list)
+class SequenceNode(CollectionNode):
+    id = "sequence"
+
+
+class MappingNode(CollectionNode):
+    id = "mapping"

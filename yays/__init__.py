@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import io
 from collections.abc import Iterable, Iterator
-from typing import IO, Any
+from typing import IO, Any, NoReturn
 
 from . import core
 from .dumper import BaseDumper, CBaseDumper, CDumper, CSafeDumper, Dumper, SafeDumper
@@ -41,7 +41,9 @@ from .loader import (
     SafeLoader,
     UnsafeLoader,
 )
+from .nodes import CollectionNode, MappingNode, Node, ScalarNode, SequenceNode
 from .reporting import CastWarning, SurrogatePairWarning
+from .unsupported import refuse
 
 __version__ = "0.1.0.dev0"
 __with_libyaml__ = False
@@ -58,21 +60,26 @@ __all__ = [
     "CSafeLoader",
     "CUnsafeLoader",
     "CastWarning",
+    "CollectionNode",
     "ComposerError",
     "ConstructorError",
     "Dumper",
     "EmitterError",
     "FullLoader",
     "Loader",
+    "MappingNode",
     "Mark",
     "MarkedYAMLError",
+    "Node",
     "ParserError",
     "ReaderError",
     "RepresenterError",
     "ResolverError",
     "SafeDumper",
     "SafeLoader",
+    "ScalarNode",
     "ScannerError",
+    "SequenceNode",
     "SerializerError",
     "SurrogatePairWarning",
     "UnsafeLoader",
@@ -83,18 +90,26 @@ __all__ = [
     "add_multi_representer",
     "add_path_resolver",
     "add_representer",
+    "compose",
+    "compose_all",
     "dump",
     "dump_all",
+    "emit",
     "full_load",
     "full_load_all",
     "load",
     "load_all",
+    "parse",
     "safe_dump",
     "safe_dump_all",
     "safe_load",
     "safe_load_all",
+    "scan",
+    "serialize",
+    "serialize_all",
     "unsafe_load",
     "unsafe_load_all",
+    "warnings",
 ]
 
 # -- loading ------------------------------------------------------------------------
@@ -150,6 +165,36 @@ def full_load_all(stream: object) -> Iterator[Any]:
 
 def unsafe_load_all(stream: object) -> Iterator[Any]:
     yield core.load(stream)
+
+
+# -- composing -----------------------------------------------------------------------
+
+
+def compose(
+    stream: object,
+    Loader: type[BaseLoader] = Loader,  # noqa: N803
+    *,
+    allow_surrogate_pairs: bool = True,
+) -> Node:
+    """Return the root node of one YAYS document, with PyYAML's node shapes.
+
+    Accepts, rejects and reports exactly as :func:`safe_load` (API.md, "Composing").
+    """
+    loader = Loader(stream, allow_surrogate_pairs=allow_surrogate_pairs)
+    try:
+        return loader.get_single_node()
+    finally:
+        loader.dispose()
+
+
+def compose_all(
+    stream: object,
+    Loader: type[BaseLoader] = Loader,  # noqa: N803
+    *,
+    allow_surrogate_pairs: bool = True,
+) -> Iterator[Node]:
+    """Yield the root node of the one document of a YAYS stream."""
+    yield compose(stream, Loader, allow_surrogate_pairs=allow_surrogate_pairs)
 
 
 # -- dumping ------------------------------------------------------------------------
@@ -219,48 +264,74 @@ def safe_dump(data: object, stream: IO[str] | IO[bytes] | None = None, **kwds: A
 
 def add_implicit_resolver(*args: object, **kwds: object) -> None:
     """Not supported: YAYS loads every scalar as a string (SPEC §11.1)."""
-    raise NotImplementedError(
-        "add_implicit_resolver is not supported: YAYS loads every scalar except null "
-        "as a string (SPEC §11.1)"
-    )
+    refuse("add_implicit_resolver")
 
 
 def add_constructor(*args: object, **kwds: object) -> None:
     """Not supported: YAYS has no tags (SPEC §3.1, §11.1)."""
-    raise NotImplementedError(
-        "add_constructor is not supported: YAYS has no tags, and "
-        "constructors would bring back typed scalars (SPEC §3.1, §11.1)"
-    )
+    refuse("add_constructor")
 
 
 def add_multi_constructor(*args: object, **kwds: object) -> None:
     """Not supported: YAYS has no tags (SPEC §3.1, §11.1)."""
-    raise NotImplementedError(
-        "add_multi_constructor is not supported: YAYS has no tags, and "
-        "constructors would bring back typed scalars (SPEC §3.1, §11.1)"
-    )
+    refuse("add_multi_constructor")
 
 
 def add_multi_representer(*args: object, **kwds: object) -> None:
     """Not supported: the dumper writes only the accepted types (SPEC §12.1)."""
-    raise NotImplementedError(
-        "add_multi_representer is not supported: the dumper writes only str, int, float, "
-        "bool, None, dict, list and tuple; "
-        "convert other values first (SPEC §12.1)"
-    )
+    refuse("add_multi_representer")
 
 
 def add_representer(*args: object, **kwds: object) -> None:
     """Not supported: the dumper writes only the accepted types (SPEC §12.1)."""
-    raise NotImplementedError(
-        "add_representer is not supported: the dumper writes only str, int, float, "
-        "bool, None, dict, list and tuple; "
-        "convert other values first (SPEC §12.1)"
-    )
+    refuse("add_representer")
 
 
 def add_path_resolver(*args: object, **kwds: object) -> None:
     """Not supported: YAYS has no tags to resolve (SPEC §3.1, §11.1)."""
-    raise NotImplementedError(
-        "add_path_resolver is not supported: YAYS has no tags to resolve (SPEC §3.1)"
-    )
+    refuse("add_path_resolver")
+
+
+def scan(stream: object, Loader: object = None) -> NoReturn:  # noqa: N803
+    """Not supported: py-yays's parser produces no tokens (API.md)."""
+    refuse("scan")
+
+
+def parse(stream: object, Loader: object = None) -> NoReturn:  # noqa: N803
+    """Not supported: py-yays's parser produces no events (API.md)."""
+    refuse("parse")
+
+
+def emit(
+    events: object,
+    stream: object = None,
+    Dumper: object = None,  # noqa: N803
+    **kwds: object,
+) -> NoReturn:
+    """Not supported: py-yays's emitter takes no events (API.md)."""
+    refuse("emit")
+
+
+def serialize(
+    node: object,
+    stream: object = None,
+    Dumper: object = None,  # noqa: N803
+    **kwds: object,
+) -> NoReturn:
+    """Not supported: py-yays dumps Python data, not nodes (API.md)."""
+    refuse("serialize")
+
+
+def serialize_all(
+    nodes: object,
+    stream: object = None,
+    Dumper: object = None,  # noqa: N803
+    **kwds: object,
+) -> NoReturn:
+    """Not supported: py-yays dumps Python data, not nodes (API.md)."""
+    refuse("serialize_all")
+
+
+def warnings(settings: object = None) -> dict[str, object]:
+    """PyYAML's leftover from a removed warnings setting; returns ``{}``."""
+    return {}

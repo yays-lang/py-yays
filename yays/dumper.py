@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import IO
 
 from . import core
+from .unsupported import refuse
 
 __all__ = ["BaseDumper", "CBaseDumper", "CDumper", "CSafeDumper", "Dumper", "SafeDumper"]
 
@@ -72,6 +73,24 @@ class BaseDumper:
 
     def dispose(self) -> None:
         pass
+
+    # PyYAML's extension hooks, refused as the module-level functions are.
+
+    @classmethod
+    def add_representer(cls, *args: object, **kwds: object) -> None:
+        refuse("add_representer")
+
+    @classmethod
+    def add_multi_representer(cls, *args: object, **kwds: object) -> None:
+        refuse("add_multi_representer")
+
+    @classmethod
+    def add_implicit_resolver(cls, *args: object, **kwds: object) -> None:
+        refuse("add_implicit_resolver")
+
+    @classmethod
+    def add_path_resolver(cls, *args: object, **kwds: object) -> None:
+        refuse("add_path_resolver")
 
 
 class SafeDumper(BaseDumper):
