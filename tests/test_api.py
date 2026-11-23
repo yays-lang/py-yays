@@ -78,11 +78,16 @@ class TestDumping:
         assert yays.dump({"a": [1]}, Dumper=dumper) == "a:\n- 1\n"
 
     def test_dump_all_needs_exactly_one_document(self):
+        # SPEC §6.1, §6.5; DESIGN.md, "More than one document is not implemented".
         assert yays.safe_dump_all([{"a": 1}]) == "a: 1\n"
         assert yays.dump_all(iter(["x"])) == "x\n"
-        for documents in ([], [1, 2]):
-            with pytest.raises(ValueError, match=r"exactly one document"):
-                yays.dump_all(documents)
+        with pytest.raises(ValueError, match=r"exactly one document"):
+            yays.dump_all([])
+
+    @pytest.mark.parametrize("name", ["dump_all", "safe_dump_all"])
+    def test_dump_all_more_than_one_document_is_not_implemented(self, name):
+        with pytest.raises(NotImplementedError, match=r"more than one document"):
+            getattr(yays, name)([1, 2])
 
     def test_dumper_class_protocol(self):
         stream = io.StringIO()
@@ -138,6 +143,16 @@ class TestModule:
     def test_resolvers_are_not_supported(self, name):
         with pytest.raises(NotImplementedError, match="not supported"):
             getattr(yays, name)("!x", None, None)
+
+    @pytest.mark.parametrize(
+        "name",
+        ["add_constructor", "add_multi_constructor", "add_representer", "add_multi_representer"],
+    )
+    def test_extension_hooks_are_not_supported(self, name):
+        # DESIGN.md, "No extension hooks, and `compose` as the only low-level API".
+        assert name in yays.__all__
+        with pytest.raises(NotImplementedError, match="not supported"):
+            getattr(yays, name)("!x", None)
 
     def test_all_names_exist(self):
         for name in yays.__all__:
