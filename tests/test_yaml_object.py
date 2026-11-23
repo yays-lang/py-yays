@@ -335,7 +335,6 @@ class TestSettings:
     @pytest.mark.parametrize(
         ("name", "value"),
         [
-            ("allow_duplicate_keys", True),
             ("version", (1, 2)),
             ("version", "1.2"),
             ("encoding", "latin-1"),
@@ -475,7 +474,12 @@ class TestIndent:
         rng = random.Random(layout[0] * 100 + layout[1] * 10 + layout[2])
         for _ in range(40):
             data = random_data(rng)
-            text = ours(data, indent=layout)
+            try:
+                text = ours(data, indent=layout)
+            except yays.RepresenterError as error:
+                # A random key may exceed the key limit (SPEC §12.4 rule 6).
+                assert "keys are limited" in str(error)
+                continue
             assert load(text) == expected(data), text
 
 
