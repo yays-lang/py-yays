@@ -12,8 +12,25 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  test:
     # Forks hold topic branches only; never publish from one.
+    if: github.repository == 'yays-lang/py-yays'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install -e '.[test,lint]'
+      - name: Lint and test the tagged commit
+        run: |
+          ruff check yays tests
+          ruff format --check yays tests
+          pytest
+
+  build:
+    needs: test
     if: github.repository == 'yays-lang/py-yays'
     runs-on: ubuntu-latest
     steps:
@@ -44,7 +61,8 @@ jobs:
         run: |
           python -m venv /tmp/check
           /tmp/check/bin/pip install dist/*.whl
-          /tmp/check/bin/python - "$GITHUB_REF_NAME" <<'EOF'
+          # -I keeps the checkout off sys.path, so yays is imported from the wheel.
+          /tmp/check/bin/python -I - "$GITHUB_REF_NAME" <<'EOF'
           import sys
 
           import yays
@@ -64,6 +82,7 @@ jobs:
 
   publish:
     needs: build
+    if: github.repository == 'yays-lang/py-yays'
     runs-on: ubuntu-latest
     environment:
       name: pypi

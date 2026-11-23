@@ -32,6 +32,10 @@ path = "yays/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["yays"]
 
+[tool.hatch.build.targets.sdist]
+# The repository's process files are not part of the source distribution.
+exclude = ["/topics", "/CLAUDE.md", "/.github"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
