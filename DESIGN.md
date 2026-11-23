@@ -170,10 +170,10 @@ PyYAML writes a root scalar followed by `...`. SPEC §6.2 rule 5 says dumpers
 SHOULD NOT write markers unless asked, so py-yays writes `x` alone, unless
 `explicit_end=True`.
 
-### The ruamel.yaml-style `YAML()` uses PyYAML's defaults, except flow style for `typ="safe"` (Phase 2)
+### The ruamel.yaml-style `YAML()` uses PyYAML's defaults, except flow style for `typ="safe"`
 
-`YAML()` will write output with the same defaults as `safe_dump`, not
-ruamel.yaml's: `allow_unicode` off, null written `null`, no `...` after a root
+`YAML()` writes output with the same defaults as `safe_dump`, not
+ruamel.yaml's: `allow_unicode` off (on in round-trip mode, below), null written `null`, no `...` after a root
 scalar, input key order. One set of defaults keeps the two APIs from producing
 different documents for the same data, except for the layout below. Callers who
 need output closer to ruamel.yaml's turn on `quote_typed_strings`, which quotes
@@ -194,7 +194,7 @@ matches ruamel.yaml's layout for `unsafe` and `full`, which also write flow
 style. It does not match ruamel.yaml's `base`, which writes tags; YAYS has
 none. `"rt"` writes block style, as ruamel.yaml's does.
 
-### The `YAML()` object follows ruamel.yaml's settings (Phase 2)
+### The `YAML()` object follows ruamel.yaml's settings
 
 `YAML()` takes ruamel.yaml's settings as attributes, and its `indent(mapping=,
 sequence=, offset=)`, with separate indentation for mappings and sequences and
@@ -258,10 +258,10 @@ these nodes follow YAYS's schema, not the core schema: a scalar is
 `tag:yaml.org,2002:str`, or `tag:yaml.org,2002:null` where it loads as null, so
 `42` composes as a string. Decided 2026-11-22.
 
-### Comments are kept by `YAML()` in round-trip mode (Phase 2)
+### Comments are kept by `YAML()` in round-trip mode
 
 Comments are not part of the data, and SPEC §12.4 rule 8 lets an implementation
-offer a way to keep them. py-yays will offer one that keeps comments and key
+offer a way to keep them. py-yays offers one that keeps comments and key
 order through a load and dump, as ruamel.yaml's round-trip mode does, in the
 same place: `YAML()`, whose default `typ` is `"rt"`, loads into dict and list
 subclasses that carry the comments (and the styles above), and dumps them back.
@@ -273,21 +273,30 @@ share. ruamel.yaml users get the behavior they had without changing code.
 Decided 2026-11-22.
 
 What is kept is decided by what a person edits and reads (API.md, "Round-trip
-mode"): end-of-line comments, the comment and blank lines before an entry, and
-the styles a person chose (flow or block, `|` or `>`, the spelling of null,
-quotes when asked). Comments attach to the entry that follows them, or to the
-entry on their line, so they move with it when keys are added, removed or
-reordered; that is the model people use when they write "# this is the port"
-above `port:`. A comment line's column is kept relative to its entry rather than
-absolute, so a re-indented document keeps its comments in place. Indentation
+mode"): end-of-line comments, the comment and blank lines before an entry, the
+head comments of a file (a licence, a description), and the styles a person
+chose (flow or block, `|` or `>` and where a folded scalar's lines break, the
+spelling of null, quotes when asked). Comments attach to entries, so they move
+with them when keys are added, removed or reordered; that is the model people
+use when they write "# this is the port" above `port:`. Where a comment line
+sits between two entries at different depths, its column says which it belongs
+to: a person lines a comment up with what it describes. ruamel.yaml gives such
+a line to the earlier, nested collection whatever its column, which moves a
+comment about the next key away from it when the nested collection is deleted;
+py-yays differs from ruamel.yaml here on purpose. A comment's column, at the
+end of a line or on its own, is kept relative to its entry rather than
+absolute, so a re-indented document keeps its comments in place and aligned
+end-of-line comments stay aligned when a value changes length. Indentation
 itself is not kept: the object's settings decide it, as in ruamel.yaml, which
 keeps the output one layout instead of a mix. Comments inside flow collections
-and around a scalar root are dropped: they are rare, and keeping them would
-need a model of positions inside a line that edits break. Alternatives
-rejected: keeping the original text and patching it (exact, but any change
-that moves lines needs the same attachment model, and it cannot re-indent);
-ruamel.yaml's token-level comment attribute (`ca`), which exposes an internal
-structure that has changed between its versions.
+and around a scalar root are dropped: they are rare, and keeping them would need
+a model of positions inside a line that edits break. Round-trip mode turns
+`allow_unicode` on, as ruamel.yaml's does, so that an unedited file comes back
+unchanged (the owner, 2026-11-23); the other modes keep PyYAML's default.
+Alternatives rejected: keeping the original text and patching it (exact, but
+any change that moves lines needs the same attachment model, and it cannot
+re-indent); ruamel.yaml's token-level comment attribute (`ca`), which exposes
+an internal structure that has changed between its versions.
 
 ### Names
 
@@ -308,7 +317,7 @@ The spec leaves these to each implementation and requires them to be documented.
 | Topic | Spec | py-yays |
 |-------|------|--------|
 | Float text | §12.2.1 | `repr()`: the shortest text that converts back to exactly the same binary64 `float`. Meets rule 3. |
-| Subclasses of accepted types (`OrderedDict`, `IntEnum`, ...) | §12.1 rule 5 | Refused with `RepresenterError`: only the exact types are accepted, as in PyYAML's `safe_dump`. |
+| Subclasses of accepted types (`OrderedDict`, `IntEnum`, ...) | §12.1 rule 5 | Refused with `RepresenterError`: only the exact types are accepted, as in PyYAML's `safe_dump`. `YAML().dump` accepts the round-trip types (`CommentedMap`, `CommentedSeq`, the scalar strings) as well (API.md, "Round-trip mode"). |
 | Limits (document size, nesting depth, scalar length, ...) | §13.4 | Collections may be nested at most 127 levels deep, on load and on dump. Dumping an `int` with more digits than `sys.get_int_max_str_digits()` allows (4300 by default) raises `RepresenterError`. Nothing else is limited, beyond available memory. |
 | Keeping comments | §12.4 rule 8 | Discarded by the PyYAML-style functions and by `YAML()` with a `typ` other than `"rt"`; kept by `YAML()` in round-trip mode (API.md, "Round-trip mode"). |
 | json-mode layout | §12.6 rule 7 | As `json.dumps`: one line with `, ` and `: ` separators when `indent` is `None` (the default), otherwise one entry per line indented by `indent` spaces. |

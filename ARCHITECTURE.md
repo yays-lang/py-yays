@@ -74,12 +74,14 @@ covers how py-yays realizes it in Python. In particular:
    document.
 7. **Round trip.** `YAML()` in round-trip mode runs steps 1 to 5 as well, then
    `roundtrip.py` finds the comments from the node positions the parser
-   records: on a line outside a block scalar's body, a `#` after the last node
-   or indicator that ends on the line starts a comment, since YAYS allows
-   nothing else there (SPEC §5). Each comment attaches to an entry (API.md,
-   "Round-trip mode"), and the commented types are built from the tree with
-   the comments, styles and null spellings on them. The parser itself is
-   unchanged, so `load` pays nothing for round-trip mode.
+   records. On a line outside a block scalar's body, a comment starts at the
+   first `#` at or after the end of the last node that ends on the line (from
+   the start of the line when none does) that starts the line or follows
+   whitespace: YAYS allows only indicators and whitespace there (SPEC §5).
+   Each comment attaches to an entry or to the root (API.md, "Round-trip
+   mode"), and the commented types are built from the tree with the comments,
+   styles and null spellings on them. The parser itself is unchanged, so
+   `load` pays nothing for round-trip mode.
 
 **Why not PyYAML's scanner, parser and composer?** YAYS's grammar is small: no
 tags, anchors, explicit keys, directives or multi-line flow scalars. A direct
