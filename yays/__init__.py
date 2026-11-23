@@ -77,8 +77,12 @@ __all__ = [
     "SurrogatePairWarning",
     "UnsafeLoader",
     "YAMLError",
+    "add_constructor",
     "add_implicit_resolver",
+    "add_multi_constructor",
+    "add_multi_representer",
     "add_path_resolver",
+    "add_representer",
     "dump",
     "dump_all",
     "full_load",
@@ -157,11 +161,17 @@ def dump_all(
     Dumper: type[BaseDumper] = Dumper,  # noqa: N803
     **kwds: Any,
 ) -> Any:
-    """Dump the one item of ``documents``; any other number raises ValueError."""
+    """Dump the one item of ``documents``.
+
+    No documents raises ValueError; more than one raises NotImplementedError (DESIGN.md).
+    """
     documents = list(documents)
-    if len(documents) != 1:
-        raise ValueError(
-            f"a YAYS stream holds exactly one document, but {len(documents)} were given (SPEC §6.1)"
+    if not documents:
+        raise ValueError("a YAYS stream holds exactly one document, but none was given (SPEC §6.1)")
+    if len(documents) > 1:
+        raise NotImplementedError(
+            f"more than one document is not supported: a YAYS stream holds exactly one, "
+            f"but {len(documents)} were given (SPEC §6.1)"
         )
     target: IO[str] | IO[bytes]
     if stream is None:
@@ -212,6 +222,40 @@ def add_implicit_resolver(*args: object, **kwds: object) -> None:
     raise NotImplementedError(
         "add_implicit_resolver is not supported: YAYS loads every scalar except null "
         "as a string (SPEC §11.1)"
+    )
+
+
+def add_constructor(*args: object, **kwds: object) -> None:
+    """Not supported: YAYS has no tags (SPEC §3.1, §11.1)."""
+    raise NotImplementedError(
+        "add_constructor is not supported: YAYS has no tags, and "
+        "constructors would bring back typed scalars (SPEC §3.1, §11.1)"
+    )
+
+
+def add_multi_constructor(*args: object, **kwds: object) -> None:
+    """Not supported: YAYS has no tags (SPEC §3.1, §11.1)."""
+    raise NotImplementedError(
+        "add_multi_constructor is not supported: YAYS has no tags, and "
+        "constructors would bring back typed scalars (SPEC §3.1, §11.1)"
+    )
+
+
+def add_multi_representer(*args: object, **kwds: object) -> None:
+    """Not supported: the dumper writes only the accepted types (SPEC §12.1)."""
+    raise NotImplementedError(
+        "add_multi_representer is not supported: the dumper writes only str, int, float, "
+        "bool, None, dict, list and tuple; "
+        "convert other values first (SPEC §12.1)"
+    )
+
+
+def add_representer(*args: object, **kwds: object) -> None:
+    """Not supported: the dumper writes only the accepted types (SPEC §12.1)."""
+    raise NotImplementedError(
+        "add_representer is not supported: the dumper writes only str, int, float, "
+        "bool, None, dict, list and tuple; "
+        "convert other values first (SPEC §12.1)"
     )
 
 
