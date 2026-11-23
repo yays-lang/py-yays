@@ -165,6 +165,7 @@ yays/
     emitter.py        nodes → text, yays and json modes
     loader.py         PyYAML-compatible Loader classes
     dumper.py         PyYAML-compatible Dumper classes
+    unsupported.py    the PyYAML names py-yays refuses, and the reason for each
     ruamel_compat.py  ruamel.yaml-style YAML class (Phase 2, not written yet)
 ```
 
