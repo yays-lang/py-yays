@@ -58,8 +58,7 @@ covers how py-yays realizes it in Python. In particular:
    (anchors, tags, `?` keys, directives, ...) so it can say what is not permitted
    rather than reporting a generic syntax error.
 4. **Nodes.** Internal types: `MappingNode`, `SequenceNode` and `ScalarNode`
-   (text, style, position). They are not PyYAML's `yaml.nodes`; whether to expose
-   PyYAML's `compose()` API is undecided.
+   (text, style, position). They are not PyYAML's `yaml.nodes`.
 5. **Constructor.** Walks the nodes and builds Python data. A plain scalar that is
    not a key and matches the null pattern becomes `None`; every other scalar
    becomes `str`. It reports casts (plain scalars, and plain keys, that the core
@@ -71,13 +70,13 @@ tags, anchors, explicit keys, directives or multi-line flow scalars. A direct
 parser is easier to audit (DESIGN.md goal: strict input), gives specific messages
 for excluded YAML features, and avoids building token and event streams that
 YAYS does not need. The cost is that PyYAML's low-level APIs (`scan`, `parse`,
-`compose`, `emit`, `serialize`) have no natural equivalent; see API.md.
+`emit`, `serialize`) have no natural equivalent; see API.md.
 
 ## Dump pipeline
 
 1. **Representer.** Walks the input and builds nodes:
    - Dispatches on type, checking `bool` before `int` (SPEC §12.1 rule 6). Other
-     types raise `RepresenterError`. Whether subclasses are accepted is undecided.
+     types raise `RepresenterError`. Subclasses of the accepted types are refused too.
    - Casts `int`, `float` and `bool` values and keys (SPEC §12.2) and reports each
      cast with its path from the root.
    - Casts each mapping's keys first and refuses collisions, naming both keys
