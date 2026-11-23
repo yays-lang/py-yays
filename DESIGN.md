@@ -339,16 +339,16 @@ settings say which one new parts get.
 
 ### Names
 
-Public names that contain the format's name are costly to change, so they are kept
-to the few that need it: the import package (`yays`, decided), the distribution
-(`yays`, decided) and the logger (`yays`, decided). The project and its
-repository are named py-yays; the import package drops the prefix, the way PyYAML
-imports as `yaml`. Other public names avoid the format's name (`CastWarning`, not
-`YaysCastWarning`). The warning `SurrogatePairWarning`, the keywords
-`allow_surrogate_pairs`, `mode` and `quote_typed_strings`, and the log record
-attributes `record.cast` and `record.surrogate_pair` (API.md, "Logging") were
-confirmed as named on 2026-11-22. `record.reformatted`, for a round-trip dump whose settings
-reformat a document, was confirmed on 2026-11-23.
+Public names that contain the format's name are costly to change, so they are
+kept to the few that need it: the import package (`yays`, decided), the
+distribution (`yays`, decided) and the logger (`yays`, decided). The project and
+its repository are named py-yays; the import package drops the prefix, the way
+PyYAML imports as `yaml`. Other public names avoid the format's name
+(`CastWarning`, not `YaysCastWarning`). The warning `SurrogatePairWarning`, the
+keywords `allow_surrogate_pairs`, `mode` and `quote_typed_strings`, and the log
+record attributes `record.cast` and `record.surrogate_pair` (API.md, "Logging")
+were confirmed as named on 2026-11-22. `record.reformatted`, for a round-trip
+dump whose settings reformat a document, was confirmed on 2026-11-23.
 
 ## Implementation-defined behavior
 

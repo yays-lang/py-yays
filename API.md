@@ -524,7 +524,7 @@ where the document differs from it:
 
 | Setting | Where the document differs, it rewrites |
 |---------|----------------------------------------|
-| `indent()`, `indent`, `map_indent`, `sequence_indent`, `sequence_dash_offset` | each block collection whose indentation is not the settings', with everything in it |
+| `indent()`, `indent`, `map_indent`, `sequence_indent`, `sequence_dash_offset` | the indentation of each block collection indented otherwise, and of the collections in it |
 | `width` | each flow collection with a line longer than `width` (it is wrapped), and each folded scalar folded past it |
 | `default_flow_style` | each collection whose flow or block style is not the one the setting gives it |
 | `default_style` | each scalar not in that style, where the style can hold it |
@@ -535,10 +535,13 @@ where the document differs from it:
 A setting changes only what it governs. An entry it re-indents keeps the rest
 as written: its scalars and keys with their quotes and escapes, its block
 scalars (their lines moved with it), its flow collections, and its comments at
-their columns relative to it. When settings change
-lines the program did not change, one INFO record on the `yays` logger says so,
-with `record.reformatted` the sorted list of the settings that did, named as in
-the table's first column by their first name (`indent`, `width`, ...).
+their columns relative to it.
+
+When settings change lines the program did not change, one INFO record on the
+`yays` logger says so, with `record.reformatted` the sorted list of the settings
+that did, named as in the table's first column by their first name (`indent`,
+`width`, ...).
+
 `allow_unicode`, `quote_typed_strings` and `preserve_quotes` shape only changed
 and new entries. In json mode nothing is written back: the document is written
 as JSON, with LF line breaks and no byte order mark (SPEC §12.6, §12.4 rule 3).
@@ -551,19 +554,19 @@ printable characters, an unneeded block scalar indentation indicator, a tab
 before a comment (written as spaces), a comment that no longer fits after its
 value (written one space after it), and anything listed below as not kept.
 
-**Changes to the data.** A new key or item is written with the object's
-settings and no comments. A deleted key or item takes its comments with it,
-except the head comments, which stay with the root. A scalar replaced under the
-same key or index keeps the entry's comments and its scalar style: assigning a
-plain `str` where a `LiteralScalarString` was stores a `LiteralScalarString`,
-as in ruamel.yaml, and a `None` keeps the null's spelling. A collection
-replaced by a plain `dict` or `list` is written by the object's settings.
-`CommentedSeq`'s `insert`, `append`, `extend`, `pop`, `remove`, `del` of one
-index, `sort` and `reverse` keep each item's comments with it; slice assignment,
-`del` of a slice, and any other change of a sequence's length (`*=`) drop that
-sequence's item comments, and its items are then written by the settings. `+` and slices give plain lists. `CommentedMap`'s
-`update` and `setdefault` change entries as a `dict`'s do, keeping each
-remaining entry's comments. `copy.deepcopy` keeps
+**Changes to the data.** A new key or item is written with the object's settings
+and no comments. A deleted key or item takes its comments with it, except the
+head comments, which stay with the root. A scalar replaced under the same key or
+index keeps the entry's comments and its scalar style: assigning a plain `str`
+where a `LiteralScalarString` was stores a `LiteralScalarString`, as in
+ruamel.yaml, and a `None` keeps the null's spelling. A collection replaced by a
+plain `dict` or `list` is written by the object's settings. `CommentedSeq`'s
+`insert`, `append`, `extend`, `pop`, `remove`, `del` of one index, `sort` and
+`reverse` keep each item's comments with it; slice assignment, `del` of a slice,
+and any other change of a sequence's length (`*=`) drop that sequence's item
+comments, and its items are then written by the settings. `+` and slices give
+plain lists. `CommentedMap`'s `update` and `setdefault` change entries as a
+`dict`'s do, keeping each remaining entry's comments. `copy.deepcopy` keeps
 comments and styles; `dict(...)` and `list(...)` copies do not.
 
 **Changing comments and styles.** As in ruamel.yaml:
