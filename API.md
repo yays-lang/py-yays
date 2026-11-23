@@ -213,12 +213,12 @@ record:
 | PyYAML | Why |
 |--------|-----|
 | `add_implicit_resolver`, `add_path_resolver` | Resolving scalars to other types is what YAYS rules out (SPEC §11.1). They raise `NotImplementedError`. |
-| The same methods on the Loader and Dumper classes (`SafeLoader.add_constructor`, `SafeDumper.add_representer`, ...) | Missing today (`AttributeError`); planned for Phase 2 to raise `NotImplementedError`, as the module-level functions do. |
+| The same methods on the Loader and Dumper classes: `add_constructor`, `add_multi_constructor`, `add_implicit_resolver`, `add_path_resolver` on the Loaders; `add_representer`, `add_multi_representer`, `add_implicit_resolver`, `add_path_resolver` on the Dumpers | Missing today (`AttributeError`); planned for Phase 2 to raise `NotImplementedError`, as the module-level functions do. |
 | `YAMLObject`, `YAMLObjectMetaclass` | They work through tags, which YAYS does not have. They do not exist, so a class that derives from `yaml.YAMLObject` fails when it is defined. Instances of other classes are refused on dump like any other unknown type. |
 | `add_constructor`, `add_multi_constructor` | Not supported. Constructors for custom tags could never run, since YAYS has no tags; constructors for standard tags would bring back typed scalars. They raise `NotImplementedError`. |
 | `add_representer`, `add_multi_representer` | Not supported: the dumper writes only the accepted types, so callers convert other values first. They raise `NotImplementedError`. |
 | `scan`, `parse`, `compose`, `compose_all`, `emit`, `serialize`, `serialize_all`, and the token and event classes (`ScalarToken`, `ScalarEvent`, ...) | Not supported, except `compose` and `compose_all`, planned for Phase 2 to return nodes shaped like PyYAML's (DESIGN.md, "No extension hooks, and `compose` as the only low-level API"). py-yays's parser does not produce PyYAML's tokens or events (ARCHITECTURE.md). The functions are missing today; Phase 2 makes them raise `NotImplementedError`. The token and event classes do not exist. |
-| PyYAML's submodules (`yaml.resolver`, `yaml.constructor`, `yaml.scanner`, `yaml.tokens`, `yaml.events`, `yaml.cyaml`, ...) | Not provided under those names. Import public names from `yays` itself; py-yays's own submodules are internal. |
+| PyYAML's submodules | `yaml.resolver`, `yaml.scanner`, `yaml.composer`, `yaml.serializer`, `yaml.tokens`, `yaml.events` and `yaml.cyaml` do not exist. `yays.constructor`, `yays.representer`, `yays.parser`, `yays.reader`, `yays.emitter`, `yays.loader`, `yays.dumper`, `yays.error` and `yays.nodes` have PyYAML's module names but are internal, with other contents (`yays.nodes` becomes public in Phase 2, with PyYAML's node classes). Import public names from `yays` itself. |
 | Overriding PyYAML's internal methods in a Loader or Dumper subclass (`increase_indent`, `construct_mapping`, `represent_str`, `ignore_aliases`, ...) | Has no effect: py-yays's classes do not call these methods. Use the keyword arguments instead (`indent`, ...); aliases are never written. |
 | Options to `dump_all` as positional arguments | Not supported: pass them as keywords, as is usual. |
 
@@ -234,7 +234,9 @@ ruamel.yaml does (DESIGN.md); `quote_typed_strings=True` quotes typed-looking
 strings as ruamel.yaml does. The default `typ` is `"rt"`, as in ruamel.yaml: it
 keeps comments, key order, collection and block-scalar styles, and with
 `preserve_quotes=True` quote styles, through a load and dump (DESIGN.md,
-"Comments are kept by `YAML()` in round-trip mode").
+"Comments are kept by `YAML()` in round-trip mode"). `typ` accepts `"rt"`,
+`"safe"`, `"base"`, `"unsafe"` and `"full"`; those other than `"rt"` all behave
+as `"safe"`, unlike ruamel.yaml's `base`.
 
 ## Module attributes
 
