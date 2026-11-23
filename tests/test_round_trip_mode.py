@@ -222,7 +222,10 @@ class TestRewritten:
         data["f"] = "alpha beta gamma delta epsilon zeta\n"
         out = text_of(y, data)
         assert out.startswith("f: >\n") and load(out) == {"f": data["f"]}
-        assert all(len(line) <= 20 for line in out.splitlines())
+        # Re-folded at width: a line breaks once it has passed width (DESIGN.md,
+        # "`default_style='>'` writes folded block scalars").
+        body = out.splitlines()[1:]
+        assert len(body) > 1 and all(len(line.rsplit(" ", 1)[0]) <= 20 for line in body)
         assert type(data["f"]) is yays.scalarstring.FoldedScalarString
 
 
