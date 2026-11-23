@@ -139,8 +139,8 @@ The classes of PyYAML's `yaml.nodes`, importable from `yays.nodes` and from
   For every document that both py-yays and PyYAML accept, the marks equal
   PyYAML's, with two exceptions: a leading byte order mark is not counted
   (SPEC Q12), and U+0085, U+2028 and U+2029, which PyYAML counts as line
-  breaks, are content in YAYS (SPEC §4.3), so lines after one are numbered
-  differently.
+  breaks, are content in YAYS (SPEC §4.3), so lines and columns after one
+  differ (indexes do not).
 - **Equality**: nodes compare by identity, as PyYAML's do. Their attributes
   are plain and can be changed.
 
