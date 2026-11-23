@@ -230,8 +230,8 @@ Change the import; the `YAML` object works as before for loading and dumping:
 >>> y = YAML()
 >>> y.indent(mapping=2, sequence=4, offset=2)
 >>> data = y.load("servers:\n- name: alpha\n  port: 8080\n")
->>> data
-{'servers': [{'name': 'alpha', 'port': '8080'}]}
+>>> data == {"servers": [{"name": "alpha", "port": "8080"}]}
+True
 >>> y.dump(data, sys.stdout)
 servers:
   - name: alpha
@@ -239,7 +239,8 @@ servers:
 
 ```
 
-As everywhere in py-yays, `port` loads as the string `"8080"`. Output follows
+As everywhere in py-yays, `port` loads as the string `"8080"`, with a
+`CastWarning` (see [Casts](#casts)). Output follows
 PyYAML's defaults rather than ruamel.yaml's: non-ASCII characters are escaped
 unless `allow_unicode` is set, and strings such as `8080` are written plain. Set
 `yaml.quote_typed_strings = True` to quote them as ruamel.yaml does.

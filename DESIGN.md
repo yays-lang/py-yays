@@ -209,7 +209,13 @@ flags, ...) only change spacing, never what the document says, so they are
 not read; refusing them would break programs for no gain in correctness. As
 in ruamel.yaml, a sequence item starts at least two columns after its `-`,
 whatever the offset: closer, the `-` would not be followed by whitespace (SPEC
-§7.3 rule 1).
+§7.3 rule 1). Unlike ruamel.yaml, py-yays then counts the rest of the item from
+that column too: ruamel.yaml writes the item's other lines at the unadjusted
+column, which is not valid YAML, and py-yays's output must always be YAYS.
+
+`safe_dump`'s `indent=n` keeps PyYAML's layout and `YAML()` follows
+ruamel.yaml's, though the two differ for scalars in sequence items (`- x` and
+`-   x` at `n=4`): each API keeps the output its users already have.
 
 ### More than one document is not implemented
 
