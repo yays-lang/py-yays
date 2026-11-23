@@ -1,0 +1,436 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+"""ruamel.yaml's YAML object (API.md, "ruamel.yaml")."""
+
+from __future__ import annotations
+
+import inspect
+import io
+import random
+import warnings
+
+import pytest
+
+import yays
+from helpers import dump, load, reports
+from test_roundtrip import expected, random_data
+
+ruamel_yaml = pytest.importorskip("ruamel.yaml")
+from ruamel.yaml.scalarstring import LiteralScalarString  # noqa: E402
+
+pytestmark = pytest.mark.filterwarnings("ignore::yays.CastWarning")
+
+SAFE_LIKE = ["safe", "base", "unsafe", "full"]
+
+# Nested data whose strings every writer keeps plain: ASCII, no typed-looking
+# text, no line breaks. No None: ruamel.yaml's rt mode writes it as an empty
+# value, py-yays as null (DESIGN.md).
+NESTED = {
+    "name": "alpha",
+    "servers": ["web", {"host": "a", "roles": ["x", "y"]}, ["n1", "n2"], [], {}],
+    "deep": {"inner": {"leaf": "v", "list": ["p", {"q": "r"}]}},
+}
+ROOT_SEQUENCE = ["a", {"b": "c", "d": ["e"]}, ["f", ["g"]]]
+
+# (mapping, sequence, offset) with an item at least two columns after its '-',
+# where ruamel.yaml's output is valid YAML and py-yays matches it.
+LAYOUTS = [
+    (2, 2, 0),
+    (2, 4, 2),
+    (4, 4, 2),
+    (4, 6, 4),
+    (3, 3, 1),
+    (2, 3, 1),
+    (4, 2, 0),
+    (9, 9, 0),
+    (2, 9, 7),
+]
+# Layouts where sequence - offset < 2: py-yays starts the item two columns after
+# its '-' (API.md); ruamel.yaml misaligns the keys of a mapping in an item.
+CLAMPED = [(2, 2, 2), (1, 1, 0), (2, 4, 3), (3, 1, 0)]
+
+
+def ruamel_dump(data: object, typ: str = "rt", **settings: object) -> str:
+    y = ruamel_yaml.YAML(typ=typ, pure=True)
+    layout = settings.pop("indent", None)
+    if layout is not None:
+        y.indent(mapping=layout[0], sequence=layout[1], offset=layout[2])
+    for name, value in settings.items():
+        setattr(y, name, value)
+    out = io.StringIO()
+    y.dump(data, out)
+    return out.getvalue()
+
+
+def ours(data: object, typ: str | None = None, **settings: object) -> str:
+    y = yays.YAML() if typ is None else yays.YAML(typ=typ)
+    layout = settings.pop("indent", None)
+    if layout is not None:
+        y.indent(mapping=layout[0], sequence=layout[1], offset=layout[2])
+    for name, value in settings.items():
+        setattr(y, name, value)
+    out = io.StringIO()
+    assert y.dump(data, out) is None
+    return out.getvalue()
+
+
+def literal(value: object) -> object:
+    """``value`` with multi-line strings marked literal for ruamel.yaml."""
+    if isinstance(value, dict):
+        return {k: literal(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [literal(v) for v in value]
+    if isinstance(value, str) and "\n" in value:
+        return LiteralScalarString(value)
+    return value
+
+
+class TestConstructor:
+    def test_default_is_rt(self):
+        assert yays.YAML().typ == ["rt"]
+        assert yays.YAML(typ=None).typ == ["rt"]
+
+    @pytest.mark.parametrize("typ", ["rt", *SAFE_LIKE, ["safe"], ["rt"]])
+    def test_typ_values(self, typ):
+        y = yays.YAML(typ=typ, pure=True)
+        assert y.load("a: 1") == {"a": "1"}
+
+    @pytest.mark.parametrize("typ", ["string", "jinja2", "", ["safe", "rt"], ["nope"], 1])
+    def test_other_typ_values_are_refused(self, typ):
+        with pytest.raises(ValueError, match="typ"):
+            yays.YAML(typ=typ)
+
+    @pytest.mark.parametrize("pure", [False, True])
+    def test_pure_is_ignored(self, pure):
+        assert yays.YAML(pure=pure).load("- a") == ["a"]
+
+    @pytest.mark.parametrize("name", ["output", "plug_ins"])
+    def test_output_and_plug_ins_must_be_none(self, name):
+        with pytest.raises(ValueError, match=name):
+            yays.YAML(**{name: io.StringIO() if name == "output" else ["x"]})
+
+    def test_keywords_only(self):
+        with pytest.raises(TypeError):
+            yays.YAML("safe")  # type: ignore[misc]
+
+    def test_exported(self):
+        assert "YAML" in yays.__all__
+
+
+class TestLoad:
+    def test_load_as_safe_load(self):
+        text = "a: 1\nb: [true, null]\nc:\n"
+        assert yays.YAML().load(text) == yays.safe_load(text)
+        assert type(yays.YAML(typ="safe").load(text)) is dict
+
+    def test_streams(self, tmp_path):
+        path = tmp_path / "doc.yays"
+        path.write_bytes(b"\xef\xbb\xbfa: caf\xc3\xa9\n")
+        y = yays.YAML()
+        assert y.load(path) == {"a": "café"}
+        with path.open("rb") as binary:
+            assert y.load(binary) == {"a": "café"}
+        with path.open(encoding="utf-8-sig") as text:
+            assert y.load(text) == {"a": "café"}
+        assert y.load(b"a: b") == {"a": "b"}
+
+    def test_load_all_yields_one_document(self):
+        generator = yays.YAML().load_all("a: b")
+        assert inspect.isgenerator(generator)
+        assert list(generator) == [{"a": "b"}]
+        with pytest.raises(yays.YAMLError, match="multiple documents"):
+            list(yays.YAML().load_all("a\n---\nb"))
+
+    def test_errors_as_safe_load(self):
+        for text in ["&a x", "a: 1\na: 2", ""]:
+            with pytest.raises(yays.YAMLError) as loaded:
+                load(text)
+            with pytest.raises(type(loaded.value)) as theirs:
+                yays.YAML().load(text)
+            assert str(theirs.value) == str(loaded.value)
+
+    def test_casts_are_reported(self):
+        with reports() as (caught, records):
+            yays.YAML().load("a: 42\nb: true\n")
+        assert [w.category for w in caught] == [yays.CastWarning]
+        assert caught[0].filename == __file__
+        assert len(records) == 2
+
+    def test_allow_surrogate_pairs(self):
+        y = yays.YAML()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", yays.SurrogatePairWarning)
+            assert y.load('"\\ud83d\\ude00"') == "\U0001f600"
+        y.allow_surrogate_pairs = False
+        with pytest.raises(yays.ScannerError):
+            y.load('"\\ud83d\\ude00"')
+
+
+class TestDump:
+    def test_stream_is_required(self):
+        with pytest.raises(TypeError, match="stream"):
+            yays.YAML().dump({"a": "b"})  # type: ignore[call-arg]
+        with pytest.raises(TypeError, match="stream"):
+            yays.YAML().dump({"a": "b"}, None)
+
+    def test_rt_writes_as_safe_dump(self):
+        data = {"a": [1, 2.5, True, None], "b": {"c": "d"}, "e": "x\ny\n"}
+        assert ours(data) == dump(data)
+
+    def test_text_binary_and_path(self, tmp_path):
+        y = yays.YAML()
+        y.allow_unicode = True
+        text, binary = io.StringIO(), io.BytesIO()
+        y.dump({"a": "café"}, text)
+        y.dump({"a": "café"}, binary)
+        assert text.getvalue() == "a: café\n"
+        assert binary.getvalue() == "a: café\n".encode()
+        path = tmp_path / "out.yays"
+        y.dump({"a": "café"}, path)
+        assert path.read_bytes() == "a: café\n".encode()
+
+    def test_transform(self):
+        out = io.StringIO()
+        yays.YAML().dump({"a": "b"}, out, transform=str.upper)
+        assert out.getvalue() == "A: B\n"
+
+    def test_dump_all(self):
+        out = io.StringIO()
+        assert yays.YAML().dump_all([{"a": "b"}], out) is None
+        assert out.getvalue() == "a: b\n"
+        with pytest.raises(ValueError):
+            yays.YAML().dump_all([], io.StringIO())
+        with pytest.raises(NotImplementedError):
+            yays.YAML().dump_all([1, 2], io.StringIO())
+        out = io.StringIO()
+        yays.YAML().dump_all(["x"], out, transform=lambda s: "# t\n" + s)
+        assert out.getvalue() == "# t\nx\n"
+
+    def test_casts_are_reported(self):
+        with reports() as (caught, records):
+            yays.YAML().dump({"a": 1, "b": False}, io.StringIO())
+        assert [w.category for w in caught] == [yays.CastWarning]
+        assert caught[0].filename == __file__
+        assert len(records) == 2
+
+    def test_refuses_other_types(self):
+        with pytest.raises(yays.RepresenterError):
+            yays.YAML().dump({"a": object()}, io.StringIO())
+
+
+class TestFlowStyle:
+    def test_rt_writes_block_style(self):
+        assert yays.YAML().default_flow_style is False
+        assert ours({"a": ["x", "y"]}) == "a:\n- x\n- y\n"
+
+    @pytest.mark.parametrize("typ", SAFE_LIKE)
+    def test_safe_writes_collections_of_scalars_in_flow_style(self, typ):
+        # DESIGN.md: typ="safe" (and the values that behave as it) as ruamel.yaml.
+        assert yays.YAML(typ=typ).default_flow_style is None
+        data = {"a": ["x", "y"], "b": {"c": "d"}, "e": [{"f": "g"}, ["h"]], "i": []}
+        assert ours(data, typ=typ) == ruamel_dump(data, typ="safe")
+
+    def test_safe_flow_style_can_be_changed(self):
+        y = yays.YAML(typ="safe")
+        y.default_flow_style = False
+        out = io.StringIO()
+        y.dump({"a": ["x"]}, out)
+        assert out.getvalue() == "a:\n- x\n"
+
+
+class TestSettings:
+    def test_defaults(self):
+        y = yays.YAML()
+        assert (y.width, y.allow_unicode, y.explicit_start, y.explicit_end) == (
+            None,
+            False,
+            None,
+            None,
+        )
+        assert (y.default_style, y.encoding, y.line_break, y.preserve_quotes) == (
+            None,
+            "utf-8",
+            None,
+            None,
+        )
+        assert (y.map_indent, y.sequence_indent, y.sequence_dash_offset) == (None, None, 0)
+        assert (y.allow_duplicate_keys, y.version) == (False, None)
+        assert (y.mode, y.quote_typed_strings, y.allow_surrogate_pairs, y.sort_keys) == (
+            "yays",
+            False,
+            True,
+            False,
+        )
+
+    @pytest.mark.parametrize(
+        "settings",
+        [
+            {"width": 20, "default_flow_style": True},
+            {"allow_unicode": True},
+            {"explicit_start": True, "explicit_end": True},
+            {"default_style": '"'},
+            {"mode": "json"},
+            {"mode": "json", "indent": 2},
+            {"quote_typed_strings": True},
+            {"sort_keys": True},
+            {"encoding": None},
+            {"line_break": "\n"},
+        ],
+    )
+    def test_settings_as_safe_dump_keywords(self, settings):
+        data = {"z": ["8080", "w" * 12, "é", None], "a": {"b": "true"}, "m": "x\ny"}
+        y = yays.YAML()
+        keywords = dict(settings)
+        for name, value in settings.items():
+            if name == "indent":
+                y.indent(mapping=value, sequence=value, offset=0)
+            else:
+                setattr(y, name, value)
+        if keywords.get("encoding", "utf-8") is None:
+            del keywords["encoding"]
+        out = io.StringIO()
+        y.dump(data, out)
+        assert out.getvalue() == dump(data, **keywords)
+
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            ("allow_duplicate_keys", True),
+            ("version", (1, 2)),
+            ("version", "1.2"),
+            ("encoding", "latin-1"),
+            ("line_break", "\r\n"),
+            ("map_indent", 0),
+            ("map_indent", 10),
+            ("sequence_indent", 0),
+            ("sequence_indent", 10),
+            ("sequence_dash_offset", -1),
+            ("sequence_dash_offset", 10),
+            ("mode", "xml"),
+            ("width", "wide"),
+        ],
+    )
+    def test_values_yays_cannot_honor_are_refused_at_dump(self, name, value):
+        y = yays.YAML()
+        setattr(y, name, value)
+        with pytest.raises(ValueError, match=name):
+            y.dump({"a": ["b"]}, io.StringIO())
+
+    @pytest.mark.parametrize(
+        ("name", "value"), [("allow_duplicate_keys", True), ("version", (1, 2))]
+    )
+    def test_values_yays_cannot_honor_are_refused_at_load(self, name, value):
+        y = yays.YAML()
+        setattr(y, name, value)
+        with pytest.raises(ValueError, match=name):
+            y.load("a: b")
+
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            ("top_level_colon_align", True),
+            ("prefix_colon", " "),
+            ("compact_seq_seq", False),
+            ("compact_seq_map", False),
+            ("canonical", None),
+        ],
+    )
+    def test_layout_settings_are_not_read(self, name, value):
+        y = yays.YAML()
+        setattr(y, name, value)
+        out = io.StringIO()
+        y.dump(NESTED, out)
+        assert out.getvalue() == dump(NESTED)
+
+    def test_preserve_quotes_has_no_effect_yet(self):
+        y = yays.YAML()
+        y.preserve_quotes = True
+        assert y.load("a: 'b'") == {"a": "b"}
+
+
+class TestIndent:
+    def test_method_sets_the_attributes(self):
+        y = yays.YAML()
+        assert y.indent(mapping=4, sequence=6, offset=2) is None
+        assert (y.map_indent, y.sequence_indent, y.sequence_dash_offset) == (4, 6, 2)
+        y.indent(sequence=4)
+        assert (y.map_indent, y.sequence_indent, y.sequence_dash_offset) == (4, 4, 2)
+
+    def test_assigning_a_number(self):
+        y = yays.YAML()
+        y.indent(mapping=2, sequence=6, offset=4)
+        y.indent = 4
+        assert (y.map_indent, y.sequence_indent, y.sequence_dash_offset) == (4, 4, 0)
+        assert ours(NESTED, indent=(4, 4, 0)) == dump(NESTED, indent=4)
+
+    def test_block_seq_indent_is_the_offset(self):
+        y = yays.YAML()
+        y.block_seq_indent = 2
+        assert y.sequence_dash_offset == 2
+        y.sequence_dash_offset = 1
+        assert y.block_seq_indent == 1
+
+    @pytest.mark.parametrize("layout", LAYOUTS)
+    def test_layout_as_ruamel(self, layout):
+        # API.md, "ruamel.yaml": indentation follows ruamel.yaml.
+        assert ours(NESTED, indent=layout) == ruamel_dump(NESTED, indent=layout)
+        assert ours(ROOT_SEQUENCE, indent=layout) == ruamel_dump(ROOT_SEQUENCE, indent=layout)
+
+    def test_item_starts_two_columns_after_its_dash(self):
+        # API.md, "ruamel.yaml": at least two columns after '-' (SPEC §7.3 rule 1).
+        assert ours(ROOT_SEQUENCE, indent=(2, 2, 2)) == (
+            "  - a\n  - b: c\n    d:\n      - e\n  -   - f\n      -   - g\n"
+        )
+        assert ours({"k": ["v", {"m": "n"}]}, indent=(1, 1, 0)) == "k:\n- v\n- m: n\n"
+
+    @pytest.mark.parametrize("layout", LAYOUTS)
+    def test_block_scalars_as_ruamel(self, layout):
+        data = {"a": ["x\ny\n", {"k": "v\nw\n"}], "b": {"c": "d\ne\n"}, "t": "top\n"}
+        assert ours(data, indent=layout) == ruamel_dump(literal(data), indent=layout)
+
+    @pytest.mark.parametrize("n", range(2, 10))
+    def test_pyyaml_indent_is_mapping_and_sequence_with_no_offset(self, n):
+        assert ours(NESTED, indent=(n, n, 0)) == dump(NESTED, indent=n)
+
+    @pytest.mark.parametrize("layout", LAYOUTS + CLAMPED)
+    def test_output_loads_back(self, layout):
+        # SPEC §12: whatever the layout, the output is YAYS with the same data.
+        rng = random.Random(layout[0] * 100 + layout[1] * 10 + layout[2])
+        for _ in range(40):
+            data = random_data(rng)
+            text = ours(data, indent=layout)
+            assert load(text) == expected(data), text
+
+
+class TestNotSupported:
+    def test_register_class(self):
+        with pytest.raises(NotImplementedError, match="not supported"):
+            yays.YAML().register_class(object)
+
+    @pytest.mark.parametrize(
+        ("attribute", "method"),
+        [
+            ("representer", "add_representer"),
+            ("representer", "add_multi_representer"),
+            ("constructor", "add_constructor"),
+            ("constructor", "add_multi_constructor"),
+        ],
+    )
+    def test_representer_and_constructor_hooks(self, attribute, method):
+        with pytest.raises(NotImplementedError, match="not supported"):
+            getattr(getattr(yays.YAML(), attribute), method)(object, None)
+
+    @pytest.mark.parametrize("name", ["scan", "parse", "emit", "serialize", "serialize_all"])
+    def test_low_level_methods(self, name):
+        with pytest.raises(NotImplementedError, match="not supported"):
+            getattr(yays.YAML(), name)("a: b")
+
+
+class TestCompose:
+    def test_compose(self):
+        node = yays.YAML().compose("a: 1")
+        assert isinstance(node, yays.MappingNode)
+        assert node.value[0][1].tag == "tag:yaml.org,2002:str"
+
+    def test_compose_all(self):
+        (node,) = yays.YAML().compose_all("- a")
+        assert isinstance(node, yays.SequenceNode)
