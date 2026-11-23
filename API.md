@@ -119,7 +119,7 @@ PyYAML's keywords, with py-yays's treatment:
 | `default_style` | `None` | yays mode: the preferred scalar style (`'"'`, `"'"`, `'|'`, `'>'`), used where it represents the string exactly. `'>'` currently writes literal (`|`) block scalars, which load the same. |
 | `canonical` | `None` | Only `None` or `False`. PyYAML's canonical form uses tags and explicit keys. |
 | `indent` | `None` (2) | yays mode: block indentation, as PyYAML. json mode: as `json.dumps` (`None` writes one line). |
-| `width` | `None` (80) | Accepted. YAYS scalars are single-line, so long scalars are never folded across lines as PyYAML does. Flow collections are not wrapped yet either, so it currently has no effect. |
+| `width` | `None` (80) | yays mode: the line width for flow collections, as PyYAML: once a line has passed `width` columns, the next entry of a flow collection starts a new line (DESIGN.md, "Flow collections wrap at `width`"). `None`, 0, a negative value, or one of at most twice the indentation, means 80; `float("inf")` never wraps. Scalars are never folded, since YAYS scalars are single-line. json mode: ignored; its layout follows `indent`. |
 | `allow_unicode` | `None` (false) | yays mode: as PyYAML; when false, non-ASCII characters are escaped (`\xE9`, `\U0001F600`). json mode: BMP characters as `\uHHHH`; characters above U+FFFF are written raw, since JSON can only escape them as surrogate pairs, which SPEC §12.6 rule 5 forbids (**Proposed**). |
 | `line_break` | `None` | Only `None` or `"\n"`. YAYS output uses LF (SPEC §4.3). |
 | `encoding` | `None` | `None` or `"utf-8"`. YAYS is UTF-8 only (SPEC §4.1). |

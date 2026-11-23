@@ -122,6 +122,25 @@ chomping indicator that keeps its trailing line breaks, and double quotes
 otherwise (for example when the string holds a CR or a character that needs an
 escape).
 
+### Flow collections wrap at `width`
+
+In yays mode, a flow collection (written for an empty collection, or with
+`default_flow_style`) is broken across lines the way PyYAML breaks it, so output
+for the same data and `width` matches: after an opening `[` or `{`, and after
+each `,`, if the line has already passed `width` columns, the next entry starts a
+new line, and the line it leaves ends without a trailing space. Breaks come only
+before a sequence item or a mapping key, never between a key and its value.
+Columns count code points as written, after any escaping. A continuation line is
+indented by one indentation step per level of flow nesting, counted from the
+indentation of the enclosing block mapping or sequence (0 at the root, and 0 for
+a sequence written without indentation under a key, as `k:` then `- [...]`),
+which keeps it indented past its parent as SPEC §8.3 rule 2 requires. A closing
+bracket is never moved to a line of its own, and an empty `[]` or `{}` is never
+broken. `width` defaults to 80; `None`, 0, a negative value or one of at most
+twice the indentation means 80, and `float("inf")` never wraps, as in PyYAML.
+Scalars are never broken, since YAYS scalars are single-line (SPEC §9).
+Decided 2026-11-22 (the owner: "respect input width, default to pyyaml width").
+
 ### Root scalars get no document end marker
 
 PyYAML writes a root scalar followed by `...`. SPEC §6.2 rule 5 says dumpers

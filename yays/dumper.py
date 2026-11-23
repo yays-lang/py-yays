@@ -21,7 +21,7 @@ class BaseDumper:
         default_flow_style: bool | None = False,
         canonical: bool | None = None,
         indent: int | None = None,
-        width: int | None = None,
+        width: float | None = None,
         allow_unicode: bool | None = None,
         line_break: str | None = None,
         encoding: str | None = None,
