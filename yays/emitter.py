@@ -75,6 +75,9 @@ class _YaysEmitter:
         self.options = options
         indent = options.indent
         self.step = indent if isinstance(indent, int) and 1 < indent < 10 else 2
+        #: ruamel.yaml writes a scalar or flow item at its item column; PyYAML one
+        #: space after its '-'.
+        self.item_at_column = options.layout is not None
         if options.layout is not None:
             self.map_indent, self.seq_indent, self.dash_offset = options.layout
             self.step = self.map_indent
@@ -275,13 +278,13 @@ class _YaysEmitter:
         """Write a sequence item after ``prefix`` (ending with its ``-`` at column
         ``dash``); the item starts at column ``col`` (API.md, "ruamel.yaml")."""
         pad = prefix + " " * (col - dash - 1)
+        inline = pad if self.item_at_column else prefix + " "
         if value is None or isinstance(value, str):
             head, lines = self.block_scalar_or_inline(value, dash, col)
-            # PyYAML writes a scalar one space after its '-'; ruamel.yaml at the item column.
-            out.append(f"{pad if self.options.layout else prefix + ' '}{head}")
+            out.append(f"{inline}{head}")
             out.extend(lines)
         elif not value or self.use_flow(value):
-            out.extend(self.flow(value, pad if self.options.layout else prefix + " ", dash))
+            out.extend(self.flow(value, inline, dash))
         elif isinstance(value, dict):
             # Compact collection on the line of the "-" (SPEC §7.3 rule 3).
             self.mapping(value, col, out, pad)
