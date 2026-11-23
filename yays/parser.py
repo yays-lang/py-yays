@@ -305,7 +305,7 @@ class Parser:
             node, end = self.scan_quoted(ln, col)
         elif plain_first_ok(line, col, False):
             end = plain_end(line, col, False)
-            node = ScalarNode(ln, col, line[col:end], "plain")
+            node = ScalarNode(ln, col, line[col:end], "plain", end_line=ln, end_column=end)
         else:
             return None
         colon = _skip_white(line, end)
@@ -381,9 +381,11 @@ class Parser:
             node.pairs.append((key_node, value))
             nxt = self.next_content(self.ln)
             if nxt is None:
+                node.end_line, node.end_column = self.end, 0
                 break
             indent = self.indent_of(nxt)
             if indent < m:
+                node.end_line, node.end_column = nxt, indent
                 self.ln = nxt
                 break
             if indent > m:
@@ -422,7 +424,8 @@ class Parser:
 
     def parse_next_line_value(self, ln: int, col: int, m: int, in_sequence: bool) -> Node:
         """Parse a value that starts on a following line, or the empty scalar."""
-        empty = ScalarNode(ln, col, "", "")
+        # PyYAML puts an empty value just after its ':' or '-'.
+        empty = ScalarNode(ln, col + 1, "", "", end_line=ln, end_column=col + 1)
         nxt = self.next_content(ln + 1)
         if nxt is None:
             self.ln = self.end
@@ -455,21 +458,24 @@ class Parser:
         indentation that is not an entry, which belongs to the mapping.
         """
         self.enter(ln, m)
-        node = SequenceNode(ln, m)
+        node = SequenceNode(ln, m, indentless=shares_indent)
         while True:
             value = self.parse_seq_value(ln, m)
             node.items.append(value)
             nxt = self.next_content(self.ln)
             if nxt is None:
+                node.end_line, node.end_column = self.end, 0
                 break
             indent = self.indent_of(nxt)
             if indent < m:
+                node.end_line, node.end_column = nxt, indent
                 self.ln = nxt
                 break
             if indent > m:
                 self.bad_indent(nxt, indent, value)
             if not _seq_entry(self.lines[nxt], m):
                 if shares_indent:
+                    node.end_line, node.end_column = nxt, indent
                     self.ln = nxt
                     break
                 self.error(
@@ -606,7 +612,8 @@ class Parser:
             value += "\n"
         if chomping == "+":
             value += "\n" * sum(1 for t in range(last + 1, last + 1 + trailing) if has_break(t))
-        return ScalarNode(ln, col, value, style)
+        # It ends at the start of the line after it, or at the end of the stream.
+        return ScalarNode(ln, col, value, style, end_line=k, end_column=0)
 
     @staticmethod
     def _fold(content: list[str | None]) -> str:
@@ -717,7 +724,7 @@ class Parser:
                 col,
                 ScannerError,
             )
-        return ScalarNode(ln, col, text, "plain"), (ln, end)
+        return ScalarNode(ln, col, text, "plain", end_line=ln, end_column=end), (ln, end)
 
     def skip_sep(
         self, ln: int, col: int, n: int, opened: tuple[int, int], kind: str
@@ -780,10 +787,11 @@ class Parser:
     ) -> tuple[SequenceNode, tuple[int, int]]:
         self.enter(ln, col)
         opened = (ln, col)
-        node = SequenceNode(ln, col)
+        node = SequenceNode(ln, col, flow=True)
         ln, col = self.skip_sep(ln, col + 1, n, opened, "sequence")
         if self.lines[ln][col] == "]":
             self.leave()
+            node.end_line, node.end_column = ln, col + 1
             return node, (ln, col + 1)
         while True:
             char = self.lines[ln][col]
@@ -816,6 +824,7 @@ class Parser:
                 break
             self._flow_followup(item, item_end, (ln, col), "]")
         self.leave()
+        node.end_line, node.end_column = ln, col + 1
         return node, (ln, col + 1)
 
     def parse_flow_key(self, ln: int, col: int, n: int) -> tuple[ScalarNode, int]:
@@ -836,10 +845,11 @@ class Parser:
     def parse_flow_mapping(self, ln: int, col: int, n: int) -> tuple[MappingNode, tuple[int, int]]:
         self.enter(ln, col)
         opened = (ln, col)
-        node = MappingNode(ln, col)
+        node = MappingNode(ln, col, flow=True)
         ln, col = self.skip_sep(ln, col + 1, n, opened, "mapping")
         if self.lines[ln][col] == "}":
             self.leave()
+            node.end_line, node.end_column = ln, col + 1
             return node, (ln, col + 1)
         while True:
             line = self.lines[ln]
@@ -921,6 +931,7 @@ class Parser:
                 )
             self._flow_followup(value, value_end, (ln, col), "}")
         self.leave()
+        node.end_line, node.end_column = ln, col + 1
         return node, (ln, col + 1)
 
     # -- quoted scalars ------------------------------------------------------------
@@ -955,7 +966,7 @@ class Parser:
                 parts.append("'")
                 i = k + 2
                 continue
-            return ScalarNode(ln, col, "".join(parts), "'"), k + 1
+            return ScalarNode(ln, col, "".join(parts), "'", end_line=ln, end_column=k + 1), k + 1
 
     def _scan_double(self, ln: int, col: int) -> tuple[ScalarNode, int]:
         line = self.lines[ln]
@@ -976,7 +987,8 @@ class Parser:
                     ScannerError,
                 )
             if line[k] == '"':
-                return ScalarNode(ln, col, "".join(parts), '"'), k + 1
+                node = ScalarNode(ln, col, "".join(parts), '"', end_line=ln, end_column=k + 1)
+                return node, k + 1
             if k + 1 >= length:
                 self.error(
                     "escaped line breaks are not permitted; double-quoted scalars must "

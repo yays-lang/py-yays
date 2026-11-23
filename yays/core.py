@@ -7,14 +7,22 @@ Every public function and class is a thin wrapper around these
 
 from __future__ import annotations
 
+from . import nodes, tree
 from .constructor import construct
 from .emitter import EmitOptions, emit
+from .error import Mark
 from .parser import Parser
-from .reader import read
+from .reader import Source, read
 from .reporting import Reporter
 from .representer import represent
+from .schema import loads_as_null
 
-__all__ = ["DumpOptions", "dump", "dump_options", "load"]
+__all__ = ["DumpOptions", "compose", "dump", "dump_options", "load"]
+
+_STR = "tag:yaml.org,2002:str"
+_NULL = "tag:yaml.org,2002:null"
+_SEQ = "tag:yaml.org,2002:seq"
+_MAP = "tag:yaml.org,2002:map"
 
 
 def load(stream: object, *, allow_surrogate_pairs: bool = True) -> object:
@@ -23,6 +31,49 @@ def load(stream: object, *, allow_surrogate_pairs: bool = True) -> object:
     reporter = Reporter()
     node = Parser(source, reporter, allow_surrogate_pairs).parse()
     return construct(node, source, reporter)
+
+
+def compose(stream: object, *, allow_surrogate_pairs: bool = True) -> nodes.Node:
+    """Compose one YAYS document into PyYAML-shaped nodes (API.md, "Composing").
+
+    It loads the document too, so it accepts, rejects and reports exactly as
+    :func:`load` (ARCHITECTURE.md, "Load pipeline", step 6).
+    """
+    source = read(stream)
+    reporter = Reporter()
+    root = Parser(source, reporter, allow_surrogate_pairs).parse()
+    construct(root, source, reporter)
+    return _convert(root, source)
+
+
+def _convert(root: tree.Node, source: Source) -> nodes.Node:
+    """The public nodes for a tree, with YAYS's tags and PyYAML's marks."""
+    count = len(source.lines)
+    text = source.text
+    if text == "" or text.endswith("\n"):
+        stream_end = Mark(source.name, len(text), count, 0)
+    else:
+        stream_end = Mark(source.name, len(text), count - 1, len(source.lines[-1]))
+
+    def mark(line: int, column: int) -> Mark:
+        return source.mark(line, column) if line < count else stream_end
+
+    def build(node: tree.Node, is_key: bool = False) -> nodes.Node:
+        start, end = mark(node.line, node.column), mark(node.end_line, node.end_column)
+        if isinstance(node, tree.ScalarNode):
+            plain = node.style in ("plain", "")
+            null = not is_key and plain and (node.style == "" or loads_as_null(node.value))
+            style = None if plain else node.style
+            return nodes.ScalarNode(_NULL if null else _STR, node.value, start, end, style)
+        if isinstance(node, tree.SequenceNode):
+            flow = True if node.flow else (None if node.indentless else False)
+            items = [build(item) for item in node.items]
+            return nodes.SequenceNode(_SEQ, items, start, end, flow)
+        assert isinstance(node, tree.MappingNode)
+        pairs = [(build(key, True), build(value)) for key, value in node.pairs]
+        return nodes.MappingNode(_MAP, pairs, start, end, node.flow)
+
+    return build(root)
 
 
 class DumpOptions:

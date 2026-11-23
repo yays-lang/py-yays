@@ -8,6 +8,7 @@ they construct, and YAYS documents have no tags (DESIGN.md).
 from __future__ import annotations
 
 from . import core
+from .unsupported import refuse
 
 __all__ = [
     "BaseLoader",
@@ -31,18 +32,50 @@ class BaseLoader:
         self.allow_surrogate_pairs = allow_surrogate_pairs
         self._done = False
 
+    def _take(self) -> None:
+        if self._done:
+            raise ValueError("a YAYS stream holds exactly one document, already loaded")
+        self._done = True
+
     def check_data(self) -> bool:
         """Whether a document is left to load (PyYAML's ``load_all`` protocol)."""
         return not self._done
 
     def get_data(self) -> object:
-        if self._done:
-            raise ValueError("a YAYS stream holds exactly one document, already loaded")
-        self._done = True
+        self._take()
         return core.load(self.stream, allow_surrogate_pairs=self.allow_surrogate_pairs)
 
     def get_single_data(self) -> object:
         return self.get_data()
+
+    def check_node(self) -> bool:
+        """Whether a document is left to compose (PyYAML's ``compose_all`` protocol)."""
+        return not self._done
+
+    def get_node(self) -> object:
+        self._take()
+        return core.compose(self.stream, allow_surrogate_pairs=self.allow_surrogate_pairs)
+
+    def get_single_node(self) -> object:
+        return self.get_node()
+
+    # PyYAML's extension hooks, refused as the module-level functions are.
+
+    @classmethod
+    def add_constructor(cls, *args: object, **kwds: object) -> None:
+        refuse("add_constructor")
+
+    @classmethod
+    def add_multi_constructor(cls, *args: object, **kwds: object) -> None:
+        refuse("add_multi_constructor")
+
+    @classmethod
+    def add_implicit_resolver(cls, *args: object, **kwds: object) -> None:
+        refuse("add_implicit_resolver")
+
+    @classmethod
+    def add_path_resolver(cls, *args: object, **kwds: object) -> None:
+        refuse("add_path_resolver")
 
     def dispose(self) -> None:
         pass
