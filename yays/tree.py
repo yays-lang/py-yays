@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Internal node types produced by the parser.
+"""The internal node tree produced by the parser.
 
 These are not PyYAML's ``yaml.nodes``. Positions are 0-based.
 """

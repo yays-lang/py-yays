@@ -13,10 +13,10 @@ for one of them leaves ``self.ln`` at the first line after the node.
 from __future__ import annotations
 
 from .error import ParserError, ScannerError
-from .nodes import MappingNode, Node, ScalarNode, SequenceNode
 from .reader import Source
 from .reporting import Reporter, SurrogatePair
 from .schema import FLOW_INDICATORS, WHITE, is_marker, plain_end, plain_first_ok
+from .tree import MappingNode, Node, ScalarNode, SequenceNode
 
 __all__ = ["MAX_DEPTH", "MAX_KEY_LENGTH", "Parser"]
 
