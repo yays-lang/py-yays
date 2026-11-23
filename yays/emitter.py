@@ -56,6 +56,9 @@ class EmitOptions:
     explicit_start: bool = False
     explicit_end: bool = False
     width: float = 80
+    #: ruamel.yaml's layout (map_indent, sequence_indent, sequence_dash_offset),
+    #: for ``YAML()``; None for PyYAML's, from ``indent`` (API.md, "ruamel.yaml").
+    layout: tuple[int, int, int] | None = None
 
 
 def _key_length_check(written: str) -> str:
@@ -72,6 +75,13 @@ class _YaysEmitter:
         self.options = options
         indent = options.indent
         self.step = indent if isinstance(indent, int) and 1 < indent < 10 else 2
+        if options.layout is not None:
+            self.map_indent, self.seq_indent, self.dash_offset = options.layout
+            self.step = self.map_indent
+        else:
+            # PyYAML's layout: ruamel.yaml's with no offset, except that a scalar
+            # item follows its '-' after one space (see ``item``).
+            self.map_indent, self.seq_indent, self.dash_offset = self.step, self.step, 0
         width = options.width
         # PyYAML's rule: a width of at most twice the indentation means 80.
         self.width = width if width and width > 2 * self.step else 80
@@ -126,9 +136,10 @@ class _YaysEmitter:
             return "'" + text.replace("'", "''") + "'"
         return self.double_quoted(text)
 
-    def literal(self, text: str, n: int) -> tuple[str, list[str]] | None:
-        """A literal block scalar for ``text`` whose parent has indentation ``n``,
-        as its header and content lines, or None if one cannot represent it."""
+    def literal(self, text: str, n: int, content_indent: int) -> tuple[str, list[str]] | None:
+        """A literal block scalar for ``text`` whose parent has indentation ``n``
+        (-1 at the root) and whose lines start at ``content_indent``, as its header
+        and content lines, or None if one cannot represent it."""
         if not all(char in "\n\t" or self._raw_ok(char) for char in text):
             return None
         trailing = len(text) - len(text.rstrip("\n"))
@@ -136,7 +147,6 @@ class _YaysEmitter:
         first = next((i for i, line in enumerate(body) if line.strip(" ")), None)
         if first is None:
             return None
-        content_indent = n + self.step if n >= 0 else self.step
         indicator = ""
         if body[first].startswith(" ") or any(body[:first]):
             if n < 0:
@@ -153,17 +163,17 @@ class _YaysEmitter:
         pad = " " * content_indent
         return "|" + indicator + chomping, [pad + line if line else "" for line in lines]
 
-    def folded(self, text: str, n: int) -> tuple[str, list[str]] | None:
+    def folded(self, text: str, n: int, content_indent: int) -> tuple[str, list[str]] | None:
         """A folded block scalar for ``text`` whose parent has indentation ``n``, or
         None where folding it would need more than the simple rules (DESIGN.md,
         "`default_style='>'` writes folded block scalars")."""
-        if "\t" in text or text.startswith("\n") or self.literal(text, n) is None:
+        if "\t" in text or text.startswith("\n") or self.literal(text, n, content_indent) is None:
             return None
         trailing = len(text) - len(text.rstrip("\n"))
         segments = text[: len(text) - trailing].split("\n")
         if any(seg != seg.strip(" ") for seg in segments):
             return None
-        pad = " " * (n + self.step if n >= 0 else self.step)
+        pad = " " * content_indent
         lines: list[str] = []
         for index, seg in enumerate(segments):
             if index:
@@ -181,14 +191,19 @@ class _YaysEmitter:
         chomping = "-" if trailing == 0 else ("" if trailing == 1 else "+")
         return ">" + chomping, lines + [""] * max(trailing - 1, 0)
 
-    def block_scalar_or_inline(self, text: str | None, n: int) -> tuple[str, list[str]]:
-        """Write a block-context value: one inline string, or a header and lines."""
+    def block_scalar_or_inline(
+        self, text: str | None, n: int, content_indent: int
+    ) -> tuple[str, list[str]]:
+        """Write a block-context value: one inline string, or a header and lines
+        starting at ``content_indent``."""
         if text is not None:
             style = self.options.default_style
             # Plain and single-quoted scalars cannot hold a line break, so a
             # multi-line string is written literal unless double quotes are asked for.
             if style in ("|", ">") or (style != '"' and "\n" in text):
-                block = (self.folded(text, n) if style == ">" else None) or self.literal(text, n)
+                block = (
+                    self.folded(text, n, content_indent) if style == ">" else None
+                ) or self.literal(text, n, content_indent)
                 if block is not None:
                     return block
         return self.scalar(text, flow=False), []
@@ -240,43 +255,56 @@ class _YaysEmitter:
         write(value, base)
         return lines
 
-    def value(self, value: Tree, n: int, prefix: str, out: list[str], in_sequence: bool) -> None:
-        """Write ``value`` after ``prefix`` (a key and ``:``, or a ``-``).
-
-        ``n`` is the column of the key or ``-``.
-        """
+    def value(self, value: Tree, n: int, prefix: str, out: list[str]) -> None:
+        """Write the value of a mapping entry after ``prefix`` (the key and ``:``);
+        ``n`` is the key's column."""
         if value is None or isinstance(value, str):
-            head, lines = self.block_scalar_or_inline(value, n)
+            head, lines = self.block_scalar_or_inline(value, n, n + self.map_indent)
             out.append(f"{prefix} {head}")
             out.extend(lines)
         elif not value or self.use_flow(value):
             out.extend(self.flow(value, f"{prefix} ", n))
-        elif in_sequence:
-            # Compact collection on the line of the "-" (SPEC §7.3 rule 3).
-            first = prefix + " " * (self.step - 1)
-            if isinstance(value, dict):
-                self.mapping(value, n + self.step, out, first)
-            else:
-                self.sequence(value, n + self.step, out, first)
+        elif isinstance(value, dict):
+            out.append(prefix)
+            self.mapping(value, n + self.map_indent, out)
         else:
             out.append(prefix)
-            if isinstance(value, dict):
-                self.mapping(value, n + self.step, out)
-            else:
-                # PyYAML's layout: a sequence at the indentation of its key.
-                self.sequence(value, n, out)
+            self.sequence(value, n, out)
+
+    def item(self, value: Tree, dash: int, col: int, prefix: str, out: list[str]) -> None:
+        """Write a sequence item after ``prefix`` (ending with its ``-`` at column
+        ``dash``); the item starts at column ``col`` (API.md, "ruamel.yaml")."""
+        pad = prefix + " " * (col - dash - 1)
+        if value is None or isinstance(value, str):
+            head, lines = self.block_scalar_or_inline(value, dash, col)
+            # PyYAML writes a scalar one space after its '-'; ruamel.yaml at the item column.
+            out.append(f"{pad if self.options.layout else prefix + ' '}{head}")
+            out.extend(lines)
+        elif not value or self.use_flow(value):
+            out.extend(self.flow(value, pad if self.options.layout else prefix + " ", dash))
+        elif isinstance(value, dict):
+            # Compact collection on the line of the "-" (SPEC §7.3 rule 3).
+            self.mapping(value, col, out, pad)
+        else:
+            self.sequence(value, col, out, pad)
 
     def mapping(self, value: dict, col: int, out: list[str], first: str | None = None) -> None:
+        """Write a block mapping with its keys at ``col``; ``first``, if given, is
+        the text before the first key on its line (``col`` characters)."""
         pad = " " * col
         for index, (key, item) in enumerate(value.items()):
             lead = first if index == 0 and first is not None else pad
-            self.value(item, col, f"{lead}{self.key(key, False)}:", out, in_sequence=False)
+            self.value(item, col, f"{lead}{self.key(key, False)}:", out)
 
-    def sequence(self, value: list, col: int, out: list[str], first: str | None = None) -> None:
-        pad = " " * col
+    def sequence(self, value: list, base: int, out: list[str], first: str | None = None) -> None:
+        """Write a block sequence counted from column ``base`` (its key's column, 0
+        at the root, or the column of the item that holds it); ``first``, if given,
+        is the text before ``base`` on the first item's line."""
+        dash = base + self.dash_offset
+        col = max(base + self.seq_indent, dash + 2)
         for index, item in enumerate(value):
-            lead = first if index == 0 and first is not None else pad
-            self.value(item, col, f"{lead}-", out, in_sequence=True)
+            lead = first if index == 0 and first is not None else " " * base
+            self.item(item, dash, col, f"{lead}{' ' * (dash - base)}-", out)
 
     def document(self, tree: Tree) -> str:
         out: list[str] = []
@@ -290,7 +318,7 @@ class _YaysEmitter:
             else:
                 self.sequence(tree, 0, out)
         else:
-            head, lines = self.block_scalar_or_inline(tree, -1)
+            head, lines = self.block_scalar_or_inline(tree, -1, self.map_indent)
             out.append(head)
             out.extend(lines)
         if self.options.explicit_end:

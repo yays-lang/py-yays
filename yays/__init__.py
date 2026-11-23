@@ -43,12 +43,14 @@ from .loader import (
 )
 from .nodes import CollectionNode, MappingNode, Node, ScalarNode, SequenceNode
 from .reporting import CastWarning, SurrogatePairWarning
+from .ruamel_compat import YAML
 from .unsupported import refuse
 
 __version__ = "0.1.0.dev0"
 __with_libyaml__ = False
 
 __all__ = [
+    "YAML",
     "BaseDumper",
     "BaseLoader",
     "CBaseDumper",
