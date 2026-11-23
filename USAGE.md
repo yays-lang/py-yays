@@ -284,7 +284,7 @@ for line, and quotes a changed `"9090"` so other YAML tools read it as a string:
 >>> doc["port"] = "9090"
 >>> y.dump(doc, sys.stdout)
 # servers
-port: '9090'  # local only
+port: '9090' # local only
 host: example
 
 ```
