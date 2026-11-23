@@ -312,9 +312,10 @@ class TestSettings:
         )
         assert (y.map_indent, y.sequence_indent, y.sequence_dash_offset) == (None, None, 0)
         assert (y.allow_duplicate_keys, y.version) == (False, None)
+        # quote_typed_strings is on in round-trip mode (API.md, "Round-trip mode").
         assert (y.mode, y.quote_typed_strings, y.allow_surrogate_pairs, y.sort_keys) == (
             "yays",
-            False,
+            True,
             True,
             False,
         )
@@ -337,7 +338,9 @@ class TestSettings:
     def test_settings_as_safe_dump_keywords(self, settings):
         data = {"z": ["8080", "w" * 12, "é", None], "a": {"b": "true"}, "m": "x\ny"}
         y = yays.YAML()
-        y.allow_unicode = False  # safe_dump's default; round-trip mode's is True
+        # safe_dump's defaults; round-trip mode's are True.
+        y.allow_unicode = False
+        y.quote_typed_strings = False
         keywords = dict(settings)
         for name, value in settings.items():
             if name == "indent":
