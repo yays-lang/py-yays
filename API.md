@@ -433,7 +433,9 @@ equal to what `safe_load` returns. ruamel.yaml's module names are kept, so
 or an item of a block sequence.
 
 - *End-of-line comment*: a comment on the line where an entry starts (its key,
-  or its `-`) belongs to that entry. Where several entries start on one line
+  or its `-`) belongs to that entry. A `-` with an end-of-line comment and a
+  block collection below it is written that way, with the collection on the
+  following lines, so the two lines' comments stay apart. Where several entries start on one line
   (`- a: 1  # c`, `- - x  # c`), it belongs to the innermost, as in ruamel.yaml.
   Its column is kept relative to the entry's column.
 - *Comment lines and blank lines before an entry* belong to the entry that
@@ -500,8 +502,11 @@ plain `str` where a `LiteralScalarString` was stores a `LiteralScalarString`,
 as in ruamel.yaml, and a `None` keeps the null's spelling. A collection
 replaced by a plain `dict` or `list` is written by the object's settings.
 `CommentedSeq`'s `insert`, `append`, `extend`, `pop`, `remove`, `del` of one
-index, `sort` and `reverse` keep each item's comments with it; slice assignment
-and `del` of a slice drop that sequence's item comments. `copy.deepcopy` keeps
+index, `sort` and `reverse` keep each item's comments with it; slice assignment,
+`del` of a slice, and any other change of a sequence's length (`*=`) drop that
+sequence's item comments. `+` and slices give plain lists. `CommentedMap`'s
+`update` and `setdefault` change entries as a `dict`'s do, keeping each
+remaining entry's comments. `copy.deepcopy` keeps
 comments and styles; `dict(...)` and `list(...)` copies do not.
 
 **Changing comments and styles.** As in ruamel.yaml:
@@ -525,7 +530,12 @@ being true after the first edit); anchors and tags (`yaml_set_anchor`,
 comments and styles; the PyYAML-style functions refuse them with
 `RepresenterError`, as they refuse every subclass (DESIGN.md). Output is always
 YAYS (SPEC §12): a style that cannot represent a changed value is replaced by
-one that can, and a comment is always written after whitespace (SPEC §5).
+one that can, a comment is always written after whitespace (SPEC §5), and a
+comment or blank line right after a block scalar is written where it cannot be
+read as part of it: a comment line left of the scalar's lines, and no blank
+lines after a keep (`|+`, `>+`) scalar. A comment given to a method is one line
+per line of its text; an end-of-line comment with a line break raises
+`ValueError`.
 
 ## Module attributes
 
