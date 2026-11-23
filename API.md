@@ -441,10 +441,13 @@ or an item of a block sequence.
   where several entries start, to the outermost (the sequence item before
   `- a: 1`).
 - *A comment line after the last entry of a nested collection*, before the next
-  entry of an enclosing collection, belongs to the nested collection when it is
-  indented at least as far as that collection's entries, and otherwise to the
-  next entry, which is the one it lines up with. ruamel.yaml always gives it to
-  the nested collection.
+  entry of an enclosing collection, belongs to the next entry when it is
+  indented no further than that entry, which is the one it lines up with.
+  Otherwise it belongs to the deepest of the collections that end there whose
+  entries it is indented at least as far as, and is written after that
+  collection's last entry. An entry's column is its key's, or its `-`'s for a
+  sequence item, so in `s:` then `- x` then `# about b` then `b: 1` the comment
+  belongs to `b`. ruamel.yaml always gives such a line to the nested collection.
 - *Head comments*: the comment lines and blank lines before the first entry of
   the document belong to the root collection, not to its first entry, so
   deleting that entry keeps them, as in ruamel.yaml.
@@ -477,8 +480,14 @@ following, which are rewritten:
 - quotes without `preserve_quotes`, a quoted scalar that a plain one would
   represent with `preserve_quotes` off, and escapes in double quotes that
   stand for printable characters (`"\x41"` comes back as `A`);
-- a block scalar indentation indicator that is not needed, and a folded
-  scalar with a line that starts with a space (it is written literal);
+- a block scalar indentation indicator that is not needed, and a changed
+  folded scalar with a line that starts with a space (it is written literal);
+- whitespace before an end-of-line comment other than spaces (a tab is
+  written as spaces to the comment's column), and the spaces before a comment
+  that no longer fits after its value changed (it is written one space after
+  the value);
+- a byte order mark and CRLF line breaks (output is UTF-8 without a byte order
+  mark, with LF line breaks: SPEC §4);
 - the `---` and `...` markers (see `explicit_start` and `explicit_end`) and
   trailing spaces;
 - anything listed above as not kept.
