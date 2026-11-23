@@ -311,9 +311,9 @@ record:
 `from ruamel.yaml import YAML` to `from yays import YAML`. It loads and dumps
 YAYS as the functions above do, and in round-trip mode keeps comments and
 styles besides (see [Round-trip mode](#round-trip-mode)). Its defaults are those of `safe_dump`,
-not ruamel.yaml's, except for the flow style of `typ="safe"` (DESIGN.md, "The
-ruamel.yaml-style `YAML()` uses PyYAML's defaults, except flow style for
-`typ="safe"`").
+not ruamel.yaml's, with two exceptions: the flow style of `typ="safe"`, and
+`allow_unicode`, on in round-trip mode (DESIGN.md, "The ruamel.yaml-style
+`YAML()` uses PyYAML's defaults, with two exceptions").
 
 ### `YAML(*, typ=None, pure=False, output=None, plug_ins=None)`
 
@@ -509,8 +509,8 @@ Not provided: ruamel.yaml's comment attribute `ca`, through which ruamel.yaml
 code reads and removes comments (its layout is internal to ruamel.yaml and has
 changed between its versions); line-and-column data `lc` (the positions stop
 being true after the first edit); anchors and tags (`yaml_set_anchor`,
-`yaml_set_ctag`), which YAYS does not have. To remove a comment, set it to the
-empty string.
+`yaml_set_ctag`), which YAYS does not have. Unlike ruamel.yaml, which raises
+`IndexError`, setting an end-of-line comment to the empty string removes it.
 
 **Dumping.** `YAML().dump`, whatever its `typ`, writes these types with their
 comments and styles; the PyYAML-style functions refuse them with

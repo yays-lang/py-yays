@@ -170,7 +170,7 @@ PyYAML writes a root scalar followed by `...`. SPEC §6.2 rule 5 says dumpers
 SHOULD NOT write markers unless asked, so py-yays writes `x` alone, unless
 `explicit_end=True`.
 
-### The ruamel.yaml-style `YAML()` uses PyYAML's defaults, except flow style for `typ="safe"`
+### The ruamel.yaml-style `YAML()` uses PyYAML's defaults, with two exceptions
 
 `YAML()` writes output with the same defaults as `safe_dump`, not
 ruamel.yaml's: `allow_unicode` off (on in round-trip mode, below), null written `null`, no `...` after a root
