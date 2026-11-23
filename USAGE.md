@@ -252,6 +252,26 @@ functions drop comments. `version`, `allow_duplicate_keys=True`, custom
 representers and constructors, and `register_class` are refused (API.md,
 "ruamel.yaml").
 
+The differences in one place:
+
+| Area | ruamel.yaml | py-yays |
+|------|-------------|--------|
+| `8080`, `3.14`, `true` | `int`, `float`, `bool` | `str`, reported as a cast |
+| `typ="base"` | every scalar a string; dumps with tags | as `typ="safe"` |
+| Anchors, aliases, merge keys, tags, `%YAML`, multiple documents | supported | error |
+| Duplicate keys | error, or the last one wins with `allow_duplicate_keys` | error; `allow_duplicate_keys=True` is refused |
+| Typed-looking strings on dump (`"8080"`) | quoted, `'8080'` | plain unless `quote_typed_strings`, or `preserve_quotes` in round-trip mode |
+| Non-ASCII text on dump | written as is | written as is in round-trip mode; escaped with `typ="safe"` and the others unless `allow_unicode` |
+| Null on dump in round-trip mode | an empty value | `null`, or the spelling it was loaded with |
+| Multi-line strings on dump | double-quoted with `\n` | literal block scalar (`\|`) |
+| Long strings on dump | folded across lines at `width` | kept on one line |
+| `indent()` with `sequence - offset < 2` | invalid YAML for a mapping in an item | the item starts two columns after its `-` |
+| A comment line before the next outer key | kept with the nested collection | kept by its column (API.md, "Round-trip mode") |
+| `ca`, `lc`, anchors and tags on the commented types | provided | not provided |
+| `yaml_add_eol_comment("", key)` | `IndexError` | removes the comment |
+| `register_class`, `representer.add_representer`, `constructor.add_constructor` | supported | `NotImplementedError` |
+| Dumping `datetime`, `set`, other classes | supported | `RepresenterError` |
+
 Comments survive a load and dump in round-trip mode, the default:
 
 ```python
