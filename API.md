@@ -318,9 +318,11 @@ ruamel.yaml-style `YAML()` uses PyYAML's defaults, except flow style for
 
 - **typ**: `"rt"` (the default, also for `None`), `"safe"`, `"base"`,
   `"unsafe"` or `"full"`, or a non-empty list of them, as ruamel.yaml takes it;
-  a list that holds `"rt"` means `"rt"`, as in ruamel.yaml. The values other
-  than `"rt"` behave as `"safe"`. Any other value raises `ValueError`, where
-  ruamel.yaml raises `NotImplementedError`.
+  a list that holds `"rt"` means `"rt"`, as in ruamel.yaml. Every entry of a
+  list must be one of these values. The values other than `"rt"` behave as
+  `"safe"`. Any other value raises `ValueError`, where ruamel.yaml raises
+  `NotImplementedError` (and accepts unknown entries beside `"rt"`). The
+  object's `typ` attribute is the list, as in ruamel.yaml.
 - **pure**: accepted and ignored; py-yays is pure Python.
 - **output**, **plug_ins**: only `None`; anything else raises `ValueError`.
 
@@ -333,11 +335,11 @@ ruamel.yaml-style `YAML()` uses PyYAML's defaults, except flow style for
 | Method | py-yays |
 |--------|---------|
 | `load(stream)` | As `safe_load`, with this object's `allow_surrogate_pairs`. **stream** may also be a `pathlib.Path`, which is read as UTF-8 bytes. |
-| `load_all(stream)` | A generator that yields the one document, as `safe_load_all`. |
+| `load_all(stream)` | A generator that yields the one document, as `safe_load_all`; **stream** as for `load`. |
 | `dump(data, stream, *, transform=None)` | Writes `data` as `safe_dump` would with this object's settings, and returns `None`. **stream** is required, as in ruamel.yaml: `None` raises `TypeError`. A `pathlib.Path` is written as UTF-8. Otherwise, as in ruamel.yaml: with `encoding=None` the stream receives `str`; with `"utf-8"`, a stream that is an `io.TextIOBase` or has an `encoding` attribute receives `str`, and any other stream UTF-8 `bytes`. **transform**, if given, is called with the document's text and its result is written instead. |
 | `dump_all(documents, stream, *, transform=None)` | As `dump` for the one document of `documents`; none raises `ValueError`, more than one `NotImplementedError`, as `safe_dump_all`. |
 | `indent(mapping=None, sequence=None, offset=None)` | Sets `map_indent`, `sequence_indent` and `sequence_dash_offset`; an argument left `None` keeps the current value. Assigning a number, `yaml.indent = 4`, sets the indentation used for `map_indent` and `sequence_indent` while they are `None`, as ruamel.yaml does; it changes neither attribute. |
-| `compose(stream)`, `compose_all(stream)` | As `compose` and `compose_all`. |
+| `compose(stream)`, `compose_all(stream)` | As `compose` and `compose_all`, with this object's `allow_surrogate_pairs`, `allow_duplicate_keys` and `version`; **stream** as for `load`. |
 | `register_class(cls)` | Raises `NotImplementedError`, as `add_representer` does. |
 | `representer.add_representer(...)`, `constructor.add_constructor(...)` and their `multi` forms | Raise `NotImplementedError`, as the module-level functions do. Other attributes can be set on `representer` and `constructor` with no effect, so `yaml.representer.ignore_aliases = lambda data: True` keeps working; py-yays never writes aliases. |
 | `scan`, `parse`, `emit`, `serialize`, `serialize_all` | Raise `NotImplementedError`, as the module-level functions do. |
@@ -396,6 +398,13 @@ The PyYAML-style `indent=n` keyword of `safe_dump` keeps PyYAML's layout, which
 differs from `YAML()`'s `indent(mapping=n, sequence=n, offset=0)` for scalars
 and nested sequences in items: PyYAML writes `- x` and `-   - y` where
 ruamel.yaml writes `-   x` and `-   -   y`.
+
+A wrapped flow collection's continuation lines are indented `map_indent` per
+level of flow nesting past the column of the key or `-` before it (DESIGN.md,
+"Flow collections wrap at `width`"); a folded block scalar's lines start where
+a literal one's would. In json mode (`mode = "json"`) the layout is
+`json.dumps`'s: `map_indent`, or the number assigned to `indent`, is its indent
+(one line while both are `None`), and the sequence settings are not used.
 
 ## Module attributes
 

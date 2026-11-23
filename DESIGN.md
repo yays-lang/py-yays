@@ -134,7 +134,9 @@ Columns count code points as written, after any escaping. A continuation line is
 indented by one indentation step per level of flow nesting, counted from the
 indentation of the enclosing block mapping or sequence (0 at the root, and 0 for
 a sequence written without indentation under a key, as `k:` then `- [...]`),
-which keeps it indented past its parent as SPEC §8.3 rule 2 requires. A closing
+which keeps it indented past its parent as SPEC §8.3 rule 2 requires. Under
+`YAML()`'s layout the step is `map_indent`, counted from the column of the key
+or `-` before the collection. A closing
 bracket is never moved to a line of its own, and an empty `[]` or `{}` is never
 broken. `width` defaults to 80; `None`, 0, a negative value or one of at most
 twice the indentation means 80, and `float("inf")` never wraps, as in PyYAML.
@@ -152,7 +154,8 @@ break. A line break between two content lines is written as an empty line (n
 breaks as n empty lines); trailing line breaks are kept by the chomping
 indicator, as for literal scalars (`'a'` is written `>-`, `'a\n'` `>`, `'a\n\n'`
 `>+` with one empty line). Content is indented one step past its key or `-`
-(one step at the root). A line is broken only at a single space between two
+(one step at the root); under `YAML()`'s layout, where a literal block scalar's
+lines start (API.md, "ruamel.yaml"). A line is broken only at a single space between two
 non-blank characters, once the line, counted from column 0, has passed `width`,
 as PyYAML folds; so a word longer than `width` and a run of spaces are never
 broken. These are the strings whose folding needs none of YAML's rules for
