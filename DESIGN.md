@@ -170,22 +170,21 @@ PyYAML writes a root scalar followed by `...`. SPEC §6.2 rule 5 says dumpers
 SHOULD NOT write markers unless asked, so py-yays writes `x` alone, unless
 `explicit_end=True`.
 
-### The ruamel.yaml-style `YAML()` uses PyYAML's defaults, with two exceptions
+### The ruamel.yaml-style `YAML()` uses PyYAML's defaults, with three exceptions
 
-`YAML()` writes output with the same defaults as `safe_dump`, not
-ruamel.yaml's: `allow_unicode` off (on in round-trip mode, below), null written `null`, no `...` after a root
-scalar, input key order. One set of defaults keeps the two APIs from producing
-different documents for the same data, except for the layout below. Callers who
-need output closer to ruamel.yaml's turn on `quote_typed_strings`, which quotes
-typed-looking strings (`'8080'`) as ruamel.yaml does, so other YAML 1.2 tools
-read them as strings too.
-
-The one exception is the layout of `YAML(typ="safe")`: as in ruamel.yaml, it
-writes collections that hold only scalars in flow style (`a: [1, 2]`), as
-`default_flow_style=None` does. ruamel.yaml users who load and dump with
-`typ="safe"` get the layout they had. Decided 2026-11-22 (the owner: "Only safe
-flow style"), revising the earlier decision that all of `YAML()` follows
-`safe_dump`.
+`YAML()` writes output with the same defaults as `safe_dump`, not ruamel.yaml's:
+`allow_unicode` off, null written `null`, no `...` after a root scalar, input
+key order, `quote_typed_strings` off. One set of defaults keeps the two APIs
+from producing different documents for the same data, with three exceptions.
+Round-trip mode turns on `allow_unicode` and `quote_typed_strings` (below,
+"Round-trip mode writes back what it did not change"): it writes back files,
+which should keep their non-ASCII text, and a changed value such as `"3.10"`
+must not become the float `3.10` for other YAML tools. The third is the layout
+of `YAML(typ="safe")`: as in ruamel.yaml, it writes collections that hold only
+scalars in flow style (`a: [1, 2]`), as `default_flow_style=None` does.
+ruamel.yaml users who load and dump with `typ="safe"` get the layout they had.
+Decided 2026-11-22 (the owner: "Only safe flow style"), revising the earlier
+decision that all of `YAML()` follows `safe_dump`.
 
 `typ` accepts `"rt"` (the default), `"safe"`, `"base"`, `"unsafe"` and `"full"`;
 anything else raises `ValueError`. As with the Loader classes (see "One way to
@@ -296,29 +295,48 @@ unchanged (the owner, 2026-11-23); the other modes keep PyYAML's default.
 Alternative rejected: ruamel.yaml's token-level comment attribute (`ca`), which
 exposes an internal structure that has changed between its versions.
 
-
 ### Round-trip mode writes back what it did not change
 
-A round trip writes each entry the program did not change exactly as it was
-read, and writes only changed and new entries by the settings (API.md,
-"Round-trip mode"). The owner asked for round trips to be line-for-line
+A round trip writes each entry the program did not change, where it was read,
+exactly as it was read, and writes only changed and new entries by the settings
+(API.md, "Round-trip mode"). The owner asked for round trips to be line-for-line
 identical (2026-11-23): a program that edits one value in a configuration file
 should change one line of it, so that the diff a person reviews is the change.
-That also keeps what the attachment model cannot: comments inside flow
+That also keeps what the comment-attachment model cannot: comments inside flow
 collections and around a scalar root, escapes, spacing, and CR LF line breaks
 and a byte order mark, which SPEC §12.4 rule 3 allows in yays mode for this.
-Settings the program sets on purpose (indentation, width, styles, markers) win
-over the document, and say so at INFO when they change lines the program did
-not touch (the owner: "settings win when set, log at info level when settings
-change the document"), so reformatting stays possible and is never silent.
-`quote_typed_strings` is on in round-trip mode (the owner), so a changed value
-such as `"3.10"` is not rewritten as the float `3.10`. The cost: the loader
-keeps the source lines and a copy of the loaded data, so round-trip loading takes
-more memory and time than a plain load, which is unchanged. This revises the
-earlier decision that indentation is not kept and that patching the original
-text was rejected: entries are the unit, so the attachment model still places
-the comments of changed entries, and re-indenting is still possible through the
-settings.
+
+Settings the program sets on the object win, but only over what each governs and
+only where the document differs (the owner: "settings win when set", and,
+asked how far, "only where it differs"), and say so at INFO when they change
+lines the program did not touch. So a program ported from ruamel.yaml that sets
+`indent(mapping=2, sequence=4, offset=2)` or `width = 4096` on a file already in
+that layout still gets the file back unchanged, and one that sets a different
+indentation re-indents it on purpose, visibly. `quote_typed_strings` is on in
+round-trip mode (the owner), so a changed value such as `"3.10"` is not written
+as the float `3.10`.
+
+The unit is the entry, compared by value, key order and type with what was
+loaded, and only at the place it was loaded: the comments of changed entries are
+still placed by the attachment model, and an entry moved elsewhere is written by
+the settings, so its old columns cannot break the new structure.
+
+Alternatives: re-emitting everything by the settings, as before (simple, but a
+one-value edit rewrites the file); inferring the document's layout and using it
+as default settings (keeps indentation, still loses quotes, escapes, spacing and
+comments inside flow collections); rendering both versions by the settings and
+applying their diff to the source (exact, but a diff of rendered text cannot
+tell a moved entry from an edited one, and it needs two full renders); keeping
+whitespace and comments on every node as tomlkit does (exact, but every node
+and every edit API would carry them, for no gain over entries). The cost: the
+loader keeps the source lines and, for each entry, its line numbers and a
+snapshot of its value's contents and types (a tuple per collection, sharing
+the loaded strings, so linear in the document), and a dump compares each entry
+with its snapshot. Round-trip loading takes more memory and time than a plain
+load, which is unchanged. New collections in a document with another layout are
+indented by the settings, so a document can end up with two layouts; the
+settings say which one new parts get.
+
 ### Names
 
 Public names that contain the format's name are costly to change, so they are kept
@@ -329,7 +347,8 @@ imports as `yaml`. Other public names avoid the format's name (`CastWarning`, no
 `YaysCastWarning`). The warning `SurrogatePairWarning`, the keywords
 `allow_surrogate_pairs`, `mode` and `quote_typed_strings`, and the log record
 attributes `record.cast` and `record.surrogate_pair` (API.md, "Logging") were
-confirmed as named on 2026-11-22.
+confirmed as named on 2026-11-22. `record.reformatted`, for a round-trip dump whose settings
+reformat a document, was confirmed on 2026-11-23.
 
 ## Implementation-defined behavior
 
@@ -340,6 +359,7 @@ The spec leaves these to each implementation and requires them to be documented.
 | Float text | §12.2.1 | `repr()`: the shortest text that converts back to exactly the same binary64 `float`. Meets rule 3. |
 | Subclasses of accepted types (`OrderedDict`, `IntEnum`, ...) | §12.1 rule 5 | Refused with `RepresenterError`: only the exact types are accepted, as in PyYAML's `safe_dump`. `YAML().dump` accepts the round-trip types (`CommentedMap`, `CommentedSeq`, the scalar strings) as well (API.md, "Round-trip mode"). |
 | Limits (document size, nesting depth, scalar length, ...) | §13.4 | Collections may be nested at most 127 levels deep, on load and on dump. Dumping an `int` with more digits than `sys.get_int_max_str_digits()` allows (4300 by default) raises `RepresenterError`. Nothing else is limited, beyond available memory. |
+| Line breaks and a byte order mark | §12.4 rule 3 | LF and no byte order mark, except that round-trip mode writes back a document's own CR LF line breaks and leading byte order mark, and gives new lines the line break of the document's first line (LF when it has none); `line_break='\\n'` makes them all LF (API.md, "Round-trip mode"). |
 | Keeping comments | §12.4 rule 8 | Discarded by the PyYAML-style functions and by `YAML()` with a `typ` other than `"rt"`; kept by `YAML()` in round-trip mode (API.md, "Round-trip mode"). |
 | json-mode layout | §12.6 rule 7 | As `json.dumps`: one line with `, ` and `: ` separators when `indent` is `None` (the default), otherwise one entry per line indented by `indent` spaces. |
 | Reports for a document that is then rejected | §11.3 (see IMPLEMENTING.md, "Reporting") | Casts and pairs are reported as they are found, so some may be reported before the error. |

@@ -82,6 +82,10 @@ covers how py-yays realizes it in Python. In particular:
    mode"), and the commented types are built from the tree with the comments,
    styles and null spellings on them. The parser itself is unchanged, so
    `load` pays nothing for round-trip mode.
+   The builder also records where each entry was (its raw lines, from the
+   comment lines before it to the end of its value), each collection's columns,
+   the document's head and tail lines, line breaks and byte order mark, and a
+   snapshot of each entry's value.
 
 **Why not PyYAML's scanner, parser and composer?** YAYS's grammar is small: no
 tags, anchors, explicit keys, directives or multi-line flow scalars. A direct
@@ -95,9 +99,12 @@ that the parser's tree can stay small and private.
 ## Dump pipeline
 
 Round-trip mode passes the comments and styles of the commented types to the
-emitter beside the data, keyed by the collection they belong to; the emitter
-writes a comment where its entry is written, and a style where the value can
-still be written in it.
+emitter beside the data, keyed by the collection they belong to, with whether
+each entry is unchanged since it was loaded. The emitter writes an unchanged
+entry's raw lines, recurses into a block collection whose entries changed at its
+own columns, and writes changed and new entries by the settings, a comment where
+its entry is written and a style where the value can still be written in it.
+Settings the program set are applied where the document differs from them.
 
 1. **Representer.** Walks the input and builds nodes:
    - Dispatches on type, checking `bool` before `int` (SPEC §12.1 rule 6). Other

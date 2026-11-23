@@ -272,10 +272,10 @@ first cast or pair. The message text is not part of the API.
 
 ## Logging
 
-Every cast and every surrogate pair is logged at `INFO` on the package's logger,
-which is named after the package: `yays`. The
-message is for people and may change. The details are attributes of the log
-record:
+Every cast, every surrogate pair, and every round-trip dump whose settings
+reformat the document is logged at `INFO` on the package's logger, which is
+named after the package: `yays`. The message is for people and may change. The
+details are attributes of the log record:
 
 - `record.cast`, for a cast:
   - `direction`: `"load"` or `"dump"`;
@@ -290,6 +290,9 @@ record:
   - `position`: of the first `\u`, as above;
   - `escape`: the escape text as written, e.g. `\ud83d\ude00`;
   - `code_point`: the resulting code point, e.g. `0x1F600`.
+- `record.reformatted`, when the settings of a round-trip dump change lines the
+  program did not change: the sorted list of those settings (API.md,
+  "Round-trip mode", "Settings that win").
 
 ## Not supported
 
@@ -307,13 +310,14 @@ record:
 
 ## ruamel.yaml
 
-`yays.YAML` is ruamel.yaml's `YAML` object, for the common uses: change
-`from ruamel.yaml import YAML` to `from yays import YAML`. It loads and dumps
-YAYS as the functions above do, and in round-trip mode keeps comments and
-styles besides (see [Round-trip mode](#round-trip-mode)). Its defaults are those of `safe_dump`,
-not ruamel.yaml's, with two exceptions: the flow style of `typ="safe"`, and
-`allow_unicode`, on in round-trip mode (DESIGN.md, "The ruamel.yaml-style
-`YAML()` uses PyYAML's defaults, with two exceptions").
+`yays.YAML` is ruamel.yaml's `YAML` object, for the common uses: change `from
+ruamel.yaml import YAML` to `from yays import YAML`. It loads and dumps YAYS as
+the functions above do, and in round-trip mode keeps comments and styles besides
+(see [Round-trip mode](#round-trip-mode)). Its defaults are those of
+`safe_dump`, not ruamel.yaml's, with three exceptions: the flow style of
+`typ="safe"`, and `allow_unicode` and `quote_typed_strings`, both on in
+round-trip mode (DESIGN.md, "The ruamel.yaml-style `YAML()` uses PyYAML's
+defaults, with three exceptions").
 
 ### `YAML(*, typ=None, pure=False, output=None, plug_ins=None)`
 
@@ -477,45 +481,75 @@ or empty); and with `preserve_quotes` each quoted scalar's and quoted key's
 quotes.
 
 **Line for line.** An entry (a key and its value, or a sequence item) that the
-program has not changed is written exactly as it was read: its lines and the
-comment and blank lines before it, with their spacing, quotes, escapes, block
-scalar headers, flow collections and the comments inside them, line breaks
-(LF or CR LF) and trailing spaces. The text before the first entry (head
-comments, `---`) and after the last (tail comments, `...`) is kept too, and so
-are a leading byte order mark (SPEC §4.1, §12.4 rule 3) and a missing final
-line break. A document whose root is a scalar or a flow collection comes back
-whole while it is unchanged. So a document the program loads and dumps without
-changing anything comes back line for line, byte for byte.
+program has not changed, and that is still where it was read, is written
+exactly as it was read: its lines and the comment and blank lines before it,
+with their spacing, quotes, escapes, block scalar headers, flow collections and
+the comments inside them, line breaks (LF or CR LF) and trailing spaces. The
+text before the first entry (head comments, `---`) and after the last (tail
+comments, `...`) is kept too, and so are a leading byte order mark (SPEC §4.1,
+§12.4 rule 3) and a missing final line break. A document whose root is a scalar
+or a flow collection comes back whole while it is unchanged. So a document the
+program loads and dumps without changing anything comes back line for line,
+byte for byte.
 
-An entry counts as changed when its key or value is no longer equal to what was
-loaded, or of a different type at any depth (a `str` where a
-`LiteralScalarString` was), when a method changed its comments, or when `fa`
-changed its collection's style. A collection with a changed entry is not itself
-rewritten: its unchanged entries keep their lines. A changed or new entry is
-written by the settings (`quote_typed_strings` and the others) and the rules
-above for its comments, at its collection's own indentation as read: a
-mapping's key column, a sequence's `-` column and item column. A new collection
-is indented by the settings. New lines take the line break of the document's
-first line.
+*Unchanged* means, for an entry: its value has the same contents, key order and
+types at every depth as when it was loaded (a `str` where a
+`LiteralScalarString` was is a change; a plain assignment keeps the type, see
+"Changes to the data"), no method changed its comments (setting a comment
+counts, even to the same text), `fa` changed no style in it, and its item
+comments were not dropped. *Still where it was read* means: in the same
+collection object it was loaded in, and that collection still under the same
+key or item of the same parent, up to the root the document was loaded as. A
+value moved to another key or depth, or dumped on its own, is written by the
+settings.
 
-**Settings that win.** When the program sets `indent()` (or assigns `indent`,
-`map_indent`, `sequence_indent` or `sequence_dash_offset`), `width`,
-`default_flow_style`, `default_style`, `explicit_start` or `explicit_end`, the
-settings win over the document: every entry is written by them, as for a
-changed entry, and the comments by the rules above. If that changes the text of
-entries the program did not change, one INFO record on the `yays` logger names
-the settings that did, with `record.reformatted` the list of their names.
+A block collection whose entries changed is not rewritten as a whole: its key
+line (or `-` line) and its end comment lines are kept, and each of its entries
+is judged on its own. A flow collection or a scalar is judged whole. In a
+compact item (`- a: 1`, `- - x`), the `- ` belongs to the item: if another
+entry comes first after an edit, the moved entry's first line is kept with
+spaces in place of the `- `, and the new first entry is written after it.
+
+A changed or new entry is written by the settings (`quote_typed_strings` and
+the others) and the rules above for its comments, at its collection's own
+indentation as read: a mapping's key column; for a sequence, its `-` column and
+the item column of the item it replaces, or of its first item for a new one. A
+new collection is indented by the settings. New lines take the line break of
+the document's first line, or LF when it has none.
+
+**Settings that win.** A layout setting the program sets on the object (any
+assignment after the object is made, even of the default value, and any call
+of `indent()`) wins over the document, but only over what it governs and only
+where the document differs from it:
+
+| Setting | Where the document differs, it rewrites |
+|---------|----------------------------------------|
+| `indent()`, `indent`, `map_indent`, `sequence_indent`, `sequence_dash_offset` | each block collection whose indentation is not the settings', with everything in it |
+| `width` | each flow collection with a line longer than `width` (it is wrapped), and each folded scalar folded past it |
+| `default_flow_style` | each collection whose flow or block style is not the one the setting gives it |
+| `default_style` | each scalar not in that style, where the style can hold it |
+| `explicit_start`, `explicit_end` | the `---` or `...` line: added, or removed with any comment on it |
+| `sort_keys` | each mapping whose keys are out of order: its entries are reordered, each with its own lines |
+| `line_break` | every line break that is not LF |
+
+A setting changes only what it governs. An entry it re-indents keeps the rest
+as written: its scalars and keys with their quotes and escapes, its block
+scalars (their lines moved with it), its flow collections, and its comments at
+their columns relative to it. When settings change
+lines the program did not change, one INFO record on the `yays` logger says so,
+with `record.reformatted` the sorted list of the settings that did, named as in
+the table's first column by their first name (`indent`, `width`, ...).
 `allow_unicode`, `quote_typed_strings` and `preserve_quotes` shape only changed
 and new entries. In json mode nothing is written back: the document is written
-as JSON (SPEC §12.6).
+as JSON, with LF line breaks and no byte order mark (SPEC §12.6, §12.4 rule 3).
 
-What a changed entry, or a document under settings that win, does not keep:
-indentation other than the collection's (or the settings'), spacing other than
-one space after `:`, after `-` (or the layout's) and after `,` in a flow
-collection, a flow collection's line breaks (it is wrapped at `width`), quotes
-without `preserve_quotes`, escapes for printable characters, an unneeded block
-scalar indentation indicator, a tab before a comment (written as spaces), and
-anything listed above as not kept.
+What a changed entry does not keep: indentation other than its collection's (or
+the settings'), spacing other than one space after `:`, after `-` (or the
+layout's) and after `,` in a flow collection, a flow collection's line breaks
+(it is wrapped at `width`), quotes without `preserve_quotes`, escapes for
+printable characters, an unneeded block scalar indentation indicator, a tab
+before a comment (written as spaces), a comment that no longer fits after its
+value (written one space after it), and anything listed below as not kept.
 
 **Changes to the data.** A new key or item is written with the object's
 settings and no comments. A deleted key or item takes its comments with it,
@@ -527,7 +561,7 @@ replaced by a plain `dict` or `list` is written by the object's settings.
 `CommentedSeq`'s `insert`, `append`, `extend`, `pop`, `remove`, `del` of one
 index, `sort` and `reverse` keep each item's comments with it; slice assignment,
 `del` of a slice, and any other change of a sequence's length (`*=`) drop that
-sequence's item comments. `+` and slices give plain lists. `CommentedMap`'s
+sequence's item comments, and its items are then written by the settings. `+` and slices give plain lists. `CommentedMap`'s
 `update` and `setdefault` change entries as a `dict`'s do, keeping each
 remaining entry's comments. `copy.deepcopy` keeps
 comments and styles; `dict(...)` and `list(...)` copies do not.

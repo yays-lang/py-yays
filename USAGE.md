@@ -242,8 +242,10 @@ servers:
 As everywhere in py-yays, `port` loads as the string `"8080"`, with a
 `CastWarning` (see [Casts](#casts)). Output follows
 PyYAML's defaults rather than ruamel.yaml's: non-ASCII characters are escaped
-unless `allow_unicode` is set, and strings such as `8080` are written plain. Set
-`yaml.quote_typed_strings = True` to quote them as ruamel.yaml does.
+unless `allow_unicode` is set, and strings such as `8080` are written plain, as
+`safe_dump` writes them. Round-trip mode, the default, turns both on, so a
+document comes back as it was written and a new or changed `"8080"` is quoted
+as ruamel.yaml quotes it.
 `YAML(typ="safe")` (and `"base"`, `"unsafe"`, `"full"`, which behave the same)
 writes collections of scalars in flow style, as ruamel.yaml does. The default,
 `typ="rt"`, keeps comments, key order and styles through a load and dump, as
@@ -260,7 +262,8 @@ The differences in one place:
 | `typ="base"` | every scalar a string, null too; dumps a tagged string of the whole document | as `typ="safe"` |
 | Anchors, aliases, merge keys, tags, `%YAML`, multiple documents | supported | error |
 | Duplicate keys | error, or the first one is kept with `allow_duplicate_keys` | error; `allow_duplicate_keys=True` is refused |
-| Typed-looking strings on dump (`"8080"`) | quoted, `'8080'` | plain unless `quote_typed_strings`, or `preserve_quotes` in round-trip mode |
+| Typed-looking strings on dump (`"8080"`) | quoted, `'8080'` | quoted in round-trip mode (`quote_typed_strings`); plain with `typ="safe"` and the others unless it is set |
+| An unchanged document in round-trip mode | indentation, quotes and escapes normalized; a byte order mark dropped | written back line for line, CR LF and a byte order mark included; settings the program sets change only what they govern (API.md, "Round-trip mode") |
 | Non-ASCII text on dump | written as is | written as is in round-trip mode; escaped with `typ="safe"` and the others unless `allow_unicode` |
 | Null on dump | an empty value in round-trip mode, `null` otherwise | `null`; in round-trip mode the spelling it was loaded with, if any |
 | Multi-line strings on dump | double-quoted with `\n` | literal block scalar (`\|`) |
@@ -272,7 +275,8 @@ The differences in one place:
 | `register_class`, `representer.add_representer`, `constructor.add_constructor` | supported | `NotImplementedError` |
 | Dumping `datetime`, `set`, other classes | supported | `RepresenterError` |
 
-Comments survive a load and dump in round-trip mode, the default:
+Round-trip mode, the default, writes back what the program did not change, line
+for line, and quotes a changed `"9090"` so other YAML tools read it as a string:
 
 ```python
 >>> y = YAML()
@@ -280,7 +284,7 @@ Comments survive a load and dump in round-trip mode, the default:
 >>> doc["port"] = "9090"
 >>> y.dump(doc, sys.stdout)
 # servers
-port: 9090   # local only
+port: '9090'  # local only
 host: example
 
 ```
