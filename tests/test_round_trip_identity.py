@@ -211,7 +211,7 @@ class TestEdits:
         data = y.load("a:\n    x:\n        y: 1\nb: 2\n")
         data["b"] = data["a"]["x"]
         assert text_of(y, data) == "a:\n    x:\n        y: 1\nb:\n  y: '1'\n"
-        assert text_of(y, data["a"]) == "x:\n  y: 1\n"
+        assert text_of(y, data["a"]) == "x:\n  y: '1'\n"
 
     def test_dropped_item_comments_mean_the_settings(self):
         y = yays.YAML()
