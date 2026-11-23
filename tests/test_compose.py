@@ -129,8 +129,10 @@ class TestMarksAndShapes:
     def test_marks_after_a_line_separator_differ_from_pyyaml(self, char):
         # API.md, "Nodes": these are content in YAYS (SPEC §4.3), so 'c' is on
         # line 1 and its column is not reset; indexes are the same as PyYAML's.
-        text = f'a: "x{char}y" # z{char}w\nc: d\n'
+        text = f'm: {{a: "x{char}y", b: c}}\nd: e\n'
         ours, theirs = compose(text), yaml.compose(text)
+        flow = ours.value[0][1]
+        assert (flow.value[1][0].start_mark.line, flow.value[1][0].start_mark.column) == (0, 14)
         key = ours.value[1][0]
         assert (key.start_mark.line, key.start_mark.column) == (1, 0)
         assert [mark(n.start_mark)[0] for n in walk(ours)] == [
@@ -245,7 +247,7 @@ class TestAcceptsAndReportsAsLoad:
             list(yays.compose_all(text)) if function == "compose_all" else yays.compose(text)
         assert [w.category for w in caught] == [yays.CastWarning]
         assert caught[0].filename == __file__
-        assert [vars(r.cast) for r in records] == [vars(r.cast) for r in loaded_records]
+        assert [r.cast for r in records] == [r.cast for r in loaded_records]
         assert len(loaded_warnings) == 1
 
     def test_surrogate_pairs_are_reported(self):
@@ -292,7 +294,7 @@ class TestFunctions:
         (node,) = yays.compose_all("- a", loader)
         assert isinstance(node, yays.SequenceNode)
 
-    @pytest.mark.parametrize("text", ["&a x", "a: 1\na: 2", ""])
+    @pytest.mark.parametrize("text", ["&a x", "a: x\na: y", ""])
     def test_compose_all_errors_as_load_all(self, text):
         with pytest.raises(yays.YAMLError) as loaded:
             list(yays.safe_load_all(text))
