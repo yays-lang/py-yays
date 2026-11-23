@@ -21,7 +21,7 @@ change; they are tracked in `yays-project/py-yays/TODO.md`.
 | Loader and Dumper classes, including the `C*` names | Supported. All variants behave the same. |
 | Exception classes | Same names and hierarchy. |
 | `add_implicit_resolver`, `add_path_resolver` | Not supported. |
-| `add_constructor`, `add_representer` and their `multi` forms | Not supported (not defined yet; see below). |
+| `add_constructor`, `add_representer` and their `multi` forms | Not supported. |
 | `YAMLObject` | Not supported. |
 | `scan`, `parse`, `compose`, `emit`, `serialize` | Not supported; `compose` and `compose_all` are planned (Phase 2). |
 | — | New: `CastWarning`, `SurrogatePairWarning`, the `allow_surrogate_pairs`, `mode` and `quote_typed_strings` keywords. |
@@ -80,9 +80,8 @@ As `safe_dump`. Every Dumper class writes YAYS the same way.
 ### `safe_dump_all(documents, stream=None, **kwds)`, `dump_all(...)`
 
 `documents` must hold exactly one item, since a YAYS stream holds exactly one
-document. Any other number raises `ValueError`. More than one document will
-raise `NotImplementedError` instead (DESIGN.md, "More than one document is not
-implemented").
+document. None raises `ValueError`, and more than one `NotImplementedError`
+(DESIGN.md, "More than one document is not implemented").
 
 ### Accepted data
 
@@ -214,8 +213,8 @@ record:
 |--------|-----|
 | `add_implicit_resolver`, `add_path_resolver` | Resolving scalars to other types is what YAYS rules out (SPEC §11.1). They raise `NotImplementedError`. |
 | `YAMLObject` | It works through tags, which YAYS does not have. Instances are refused on dump like any other unknown type. |
-| `add_constructor`, `add_multi_constructor` | Not supported. Constructors for custom tags could never run, since YAYS has no tags; constructors for standard tags would bring back typed scalars. Not defined yet; they will raise `NotImplementedError` (DESIGN.md). |
-| `add_representer`, `add_multi_representer` | Not supported: the dumper writes only the accepted types, so callers convert other values first. Not defined yet; they will raise `NotImplementedError` (DESIGN.md). |
+| `add_constructor`, `add_multi_constructor` | Not supported. Constructors for custom tags could never run, since YAYS has no tags; constructors for standard tags would bring back typed scalars. They raise `NotImplementedError`. |
+| `add_representer`, `add_multi_representer` | Not supported: the dumper writes only the accepted types, so callers convert other values first. They raise `NotImplementedError`. |
 | `scan`, `parse`, `compose`, `compose_all`, `emit`, `serialize`, `serialize_all`, and the `tokens`, `events` and `nodes` modules | Not supported, except `compose` and `compose_all`, planned for Phase 2 to return py-yays's own node tree. py-yays's parser does not produce PyYAML's tokens or events (ARCHITECTURE.md). |
 
 ## ruamel.yaml

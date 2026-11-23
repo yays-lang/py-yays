@@ -141,10 +141,10 @@ read them as strings too.
 ### More than one document is not implemented
 
 A YAYS stream holds exactly one document (SPEC §6.1). `dump_all` and
-`safe_dump_all` with more than one document will raise `NotImplementedError`,
+`safe_dump_all` with more than one document raise `NotImplementedError`,
 since a multi-document stream is a feature YAYS does not have rather than a bad
 argument; an empty list stays a `ValueError`, since YAYS has no empty documents
-(SPEC §6.5). Decided 2026-11-22; until the change lands, both raise `ValueError`.
+(SPEC §6.5). Decided 2026-11-22.
 
 ### No extension hooks, and `compose` as the only low-level API
 
@@ -152,8 +152,7 @@ argument; an empty list stays a `ValueError`, since YAYS has no empty documents
 Constructors work through tags, which YAYS does not have, and a representer for
 another type would let the dumper write something other than the accepted types
 (see "Only JSON-shaped types are dumped"); callers convert such values before
-dumping. They will raise `NotImplementedError`, like `add_implicit_resolver`;
-today they are not defined.
+dumping. They raise `NotImplementedError`, like `add_implicit_resolver`.
 
 Of PyYAML's low-level API only `compose` (and `compose_all`) will be offered, in
 Phase 2, returning the node tree the parser already builds. `scan`, `parse`,
