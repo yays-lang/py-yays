@@ -29,6 +29,7 @@ lists every difference.
 | [API.md](API.md) | Reference: public functions, classes, keywords, exceptions, warnings, log records. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Internals, for contributors: pipeline, modules, where each rule is enforced. |
 | [DESIGN.md](DESIGN.md) | Goals, decisions and their reasons, implementation-defined behavior. |
+| [RELEASING.md](RELEASING.md) | For maintainers: where branches live, making a release, the CI and release workflows. |
 
 All of them describe planned behavior until the first release.
 
