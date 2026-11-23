@@ -21,10 +21,11 @@ change; they are tracked in `yays-project/py-yays/TODO.md`.
 | Loader and Dumper classes, including the `C*` names | Supported. All variants behave the same. |
 | Exception classes | Same names and hierarchy. |
 | `add_implicit_resolver`, `add_path_resolver` | Not supported. |
-| `add_constructor`, `add_representer` and their `multi` forms | Not supported. |
+| `add_constructor`, `add_representer` and their `multi` forms, also as methods of the Loader and Dumper classes | Not supported. |
 | `YAMLObject` | Not supported. |
-| `scan`, `parse`, `compose`, `emit`, `serialize` | Not supported; `compose` and `compose_all` are planned (Phase 2), returning PyYAML-shaped nodes. |
-| `warnings()` | Planned (Phase 2): returns `{}`, as PyYAML's leftover does. |
+| `compose`, `compose_all` and the node classes | Supported, with PyYAML's node shapes; scalars get the `str` or `null` tag. |
+| `scan`, `parse`, `emit`, `serialize`, `serialize_all` | Not supported; they raise `NotImplementedError`. |
+| `warnings()` | Supported: returns `{}`, as PyYAML's leftover does. |
 | — | New: `CastWarning`, `SurrogatePairWarning`, the `allow_surrogate_pairs`, `mode` and `quote_typed_strings` keywords. |
 
 ## Loading
@@ -61,6 +62,75 @@ The same as `safe_load`. They exist so existing code keeps working.
 
 Return a generator, as in PyYAML. A YAYS stream holds exactly one document, so it
 yields exactly one value. A stream with more than one document is an error.
+
+## Composing
+
+### `compose(stream, Loader=Loader)`
+
+Parses one YAYS document and returns its root node, without building Python
+data, as PyYAML's `compose` does. Use it when the positions of values matter,
+for example to point a user at the line of a bad setting.
+
+- **stream** as for `safe_load`; **Loader** any Loader class (they all behave
+  the same).
+- **Returns** a `MappingNode`, `SequenceNode` or `ScalarNode` (see
+  [Nodes](#nodes)).
+- **Raises** exactly what `safe_load` raises for the same input, including
+  `ConstructorError` for a duplicate key: `compose` accepts the same documents
+  as `load`.
+- **Warns and logs** exactly as `safe_load` does for the same input: a
+  scalar's tag is where YAYS decides that `42` is a string, so its casts are
+  reported here too, and so are surrogate pairs.
+
+### `compose_all(stream, Loader=Loader)`
+
+A generator, as in PyYAML. It yields exactly one node; a stream with more than
+one document is an error, as for `load_all`.
+
+### Nodes
+
+The classes of PyYAML's `yaml.nodes`, importable from `yays.nodes` and from
+`yays` itself:
+
+| Class | Constructor | `id` |
+|-------|-------------|------|
+| `Node` | `Node(tag, value, start_mark, end_mark)` | |
+| `ScalarNode(Node)` | `ScalarNode(tag, value, start_mark=None, end_mark=None, style=None)` | `"scalar"` |
+| `CollectionNode(Node)` | `CollectionNode(tag, value, start_mark=None, end_mark=None, flow_style=None)` | |
+| `SequenceNode(CollectionNode)` | as `CollectionNode` | `"sequence"` |
+| `MappingNode(CollectionNode)` | as `CollectionNode` | `"mapping"` |
+
+`repr()` is PyYAML's (`ScalarNode(tag='tag:yaml.org,2002:str', value='a')`).
+
+- **`value`**: for a `ScalarNode`, the scalar's text as loaded, with escapes
+  decoded and block scalars folded and chomped (`str`); for a `SequenceNode`, a
+  list of nodes; for a `MappingNode`, a list of `(key_node, value_node)`
+  tuples, in document order.
+- **`tag`**: YAYS's schema, not the core schema (DESIGN.md):
+  `tag:yaml.org,2002:map` and `tag:yaml.org,2002:seq` for collections;
+  `tag:yaml.org,2002:null` for a scalar that loads as `None` (plain `null`,
+  `Null`, `NULL`, `~`, or an empty value); `tag:yaml.org,2002:str` for every
+  other scalar and for every key. PyYAML gives `42` the `int` tag; py-yays
+  gives it `str`.
+- **`style`** (scalars): `None` for plain and empty scalars, `"'"`, `'"'`,
+  `"|"` or `">"` otherwise, as PyYAML.
+- **`flow_style`** (collections): `True` for `[...]` and `{...}`, `False` for
+  block collections.
+- **`start_mark`, `end_mark`**: `Mark`s (see [Exceptions](#exceptions)) with
+  `index`, `line` and `column` counted as in error messages (0-based, in code
+  points). `buffer` and `pointer` are `None`. They are where PyYAML puts them:
+  - a plain or quoted scalar: from its first character (the opening quote) to
+    just after its last (the closing quote);
+  - an empty value: both just after its `:` or `-`;
+  - a block scalar: from its `|` or `>` to the start of the line after the
+    last line it takes up;
+  - a flow collection: from its `[` or `{` to just after its `]` or `}`;
+  - a block collection: from its first key or `-` to the start of what follows
+    it: the first character of the next line with content, the `...` marker,
+    or the end of the stream after any trailing comments and blank lines.
+
+  For every document that both py-yays and PyYAML accept, the marks equal
+  PyYAML's, except that a leading byte order mark is not counted (SPEC Q12).
 
 ## Dumping
 
@@ -143,7 +213,7 @@ Values outside these limits raise `ValueError`.
 
 | Classes | py-yays |
 |---------|--------|
-| `BaseLoader`, `SafeLoader`, `FullLoader`, `Loader`, `UnsafeLoader` | All load YAYS the same way. Constructor: `Loader(stream, *, allow_surrogate_pairs=True)`; methods `get_single_data()` and `dispose()`. Unlike PyYAML's `BaseLoader`, which loads null as the string `"null"` or `""`, py-yays's loads it as `None`. |
+| `BaseLoader`, `SafeLoader`, `FullLoader`, `Loader`, `UnsafeLoader` | All load YAYS the same way. Constructor: `Loader(stream, *, allow_surrogate_pairs=True)`; methods `check_data()`, `get_data()`, `get_single_data()`, `check_node()`, `get_node()`, `get_single_node()` and `dispose()`, as PyYAML's. A Loader reads its one document once, as data or as a node; a second `get_*` call raises `ValueError`. Unlike PyYAML's `BaseLoader`, which loads null as the string `"null"` or `""`, py-yays's loads it as `None`. |
 | `BaseDumper`, `SafeDumper`, `Dumper` | All write YAYS the same way. Constructor: `Dumper(stream, **kwds)`, with the keywords above. |
 | `CBaseLoader`, `CSafeLoader`, `CFullLoader`, `CLoader`, `CUnsafeLoader`, `CBaseDumper`, `CSafeDumper`, `CDumper` | Aliases of the classes above, so `from yaml import CSafeLoader` keeps working. py-yays has no C extension, and `__with_libyaml__` is `False`. |
 
@@ -213,12 +283,12 @@ record:
 | PyYAML | Why |
 |--------|-----|
 | `add_implicit_resolver`, `add_path_resolver` | Resolving scalars to other types is what YAYS rules out (SPEC §11.1). They raise `NotImplementedError`. |
-| The same methods on the Loader and Dumper classes: `add_constructor`, `add_multi_constructor`, `add_implicit_resolver`, `add_path_resolver` on the Loaders; `add_representer`, `add_multi_representer`, `add_implicit_resolver`, `add_path_resolver` on the Dumpers | Missing today (`AttributeError`); planned for Phase 2 to raise `NotImplementedError`, as the module-level functions do. |
 | `YAMLObject`, `YAMLObjectMetaclass` | They work through tags, which YAYS does not have. They do not exist, so a class that derives from `yaml.YAMLObject` fails when it is defined. Instances of other classes are refused on dump like any other unknown type. |
 | `add_constructor`, `add_multi_constructor` | Not supported. Constructors for custom tags could never run, since YAYS has no tags; constructors for standard tags would bring back typed scalars. They raise `NotImplementedError`. |
 | `add_representer`, `add_multi_representer` | Not supported: the dumper writes only the accepted types, so callers convert other values first. They raise `NotImplementedError`. |
-| `scan`, `parse`, `compose`, `compose_all`, `emit`, `serialize`, `serialize_all`, and the token and event classes (`ScalarToken`, `ScalarEvent`, ...) | Not supported, except `compose` and `compose_all`, planned for Phase 2 to return nodes shaped like PyYAML's (DESIGN.md, "No extension hooks, and `compose` as the only low-level API"). py-yays's parser does not produce PyYAML's tokens or events (ARCHITECTURE.md). The functions are missing today; Phase 2 makes them raise `NotImplementedError`. The token and event classes do not exist. |
-| PyYAML's submodules | `yaml.resolver`, `yaml.scanner`, `yaml.composer`, `yaml.serializer`, `yaml.tokens`, `yaml.events` and `yaml.cyaml` do not exist. `yays.constructor`, `yays.representer`, `yays.parser`, `yays.reader`, `yays.emitter`, `yays.loader`, `yays.dumper`, `yays.error` and `yays.nodes` have PyYAML's module names but are internal, with other contents (`yays.nodes` becomes public in Phase 2, with PyYAML's node classes). Import public names from `yays` itself. |
+| The same methods on the Loader and Dumper classes: `add_constructor`, `add_multi_constructor`, `add_implicit_resolver`, `add_path_resolver` on the Loaders; `add_representer`, `add_multi_representer`, `add_implicit_resolver`, `add_path_resolver` on the Dumpers | Class methods that raise `NotImplementedError`, as the module-level functions do. |
+| `scan`, `parse`, `emit`, `serialize`, `serialize_all`, and the token and event classes (`ScalarToken`, `ScalarEvent`, ...) | Not supported: py-yays's parser does not produce PyYAML's tokens or events (ARCHITECTURE.md; DESIGN.md, "No extension hooks, and `compose` as the only low-level API"). The functions take PyYAML's arguments and raise `NotImplementedError`; the token and event classes do not exist. `compose` and `compose_all` are supported (see [Composing](#composing)). |
+| PyYAML's submodules | `yaml.resolver`, `yaml.scanner`, `yaml.composer`, `yaml.serializer`, `yaml.tokens`, `yaml.events` and `yaml.cyaml` do not exist. `yays.nodes` is public, with PyYAML's node classes. `yays.constructor`, `yays.representer`, `yays.parser`, `yays.reader`, `yays.emitter`, `yays.loader`, `yays.dumper` and `yays.error` have PyYAML's module names but are internal, with other contents. Import public names from `yays` itself. |
 | Overriding PyYAML's internal methods in a Loader or Dumper subclass (`increase_indent`, `construct_mapping`, `represent_str`, `ignore_aliases`, ...) | Has no effect: py-yays's classes do not call these methods. Use the keyword arguments instead (`indent`, ...); aliases are never written. |
 | Options to `dump_all` as positional arguments | Not supported: pass them as keywords, as is usual. |
 
@@ -242,5 +312,7 @@ as `"safe"`, unlike ruamel.yaml's `base`.
 
 - `__version__`: py-yays's version.
 - `__with_libyaml__`: always `False`.
+- `warnings(settings=None)`: returns `{}`. PyYAML keeps it from a removed
+  warnings setting; py-yays keeps it so calls do not break.
 
 Python 3.12 or later is required (DESIGN.md).
