@@ -167,15 +167,38 @@ PyYAML writes a root scalar followed by `...`. SPEC §6.2 rule 5 says dumpers
 SHOULD NOT write markers unless asked, so py-yays writes `x` alone, unless
 `explicit_end=True`.
 
-### The ruamel.yaml-style `YAML()` uses PyYAML's defaults (Phase 2)
+### The ruamel.yaml-style `YAML()` uses PyYAML's defaults, except flow style for `typ="safe"` (Phase 2)
 
 `YAML()` will write output with the same defaults as `safe_dump`, not
-ruamel.yaml's: `allow_unicode` off, block style, null written `null`, no `...`
-after a root scalar, input key order. One set of defaults keeps the two APIs
-from producing different documents for the same data. Callers who need output
-closer to ruamel.yaml's turn on `quote_typed_strings`, which quotes
+ruamel.yaml's: `allow_unicode` off, null written `null`, no `...` after a root
+scalar, input key order. One set of defaults keeps the two APIs from producing
+different documents for the same data, except for the layout below. Callers who
+need output closer to ruamel.yaml's turn on `quote_typed_strings`, which quotes
 typed-looking strings (`'8080'`) as ruamel.yaml does, so other YAML 1.2 tools
 read them as strings too.
+
+The one exception is the layout of `YAML(typ="safe")`: as in ruamel.yaml, it
+writes collections that hold only scalars in flow style (`a: [1, 2]`), as
+`default_flow_style=None` does. ruamel.yaml users who load and dump with
+`typ="safe"` get the layout they had. Decided 2026-11-22 (the owner: "Only safe
+flow style"), revising the earlier decision that all of `YAML()` follows
+`safe_dump`.
+
+`typ` accepts `"rt"` (the default), `"safe"`, `"base"`, `"unsafe"` and `"full"`;
+anything else raises `ValueError`. As with the Loader classes (see "One way to
+load and dump"), the values other than `"rt"` all behave as `"safe"`. This
+matches ruamel.yaml's layout for `unsafe` and `full`, which also write flow
+style. It does not match ruamel.yaml's `base`, which writes tags; YAYS has
+none. `"rt"` writes block style, as ruamel.yaml's does.
+
+### The `YAML()` object follows ruamel.yaml's settings (Phase 2)
+
+`YAML()` takes ruamel.yaml's settings as attributes, and its `indent(mapping=,
+sequence=, offset=)`, with separate indentation for mappings and sequences and
+the offset of the `-` within the sequence indentation (`indent(mapping=2,
+sequence=4, offset=2)` is a common choice). In round-trip mode it keeps each
+collection's flow or block style and each block scalar's style as loaded, and
+with `preserve_quotes=True` each scalar's quote style. Decided 2026-11-22.
 
 ### More than one document is not implemented
 
@@ -191,21 +214,42 @@ argument; an empty list stays a `ValueError`, since YAYS has no empty documents
 Constructors work through tags, which YAYS does not have, and a representer for
 another type would let the dumper write something other than the accepted types
 (see "Only JSON-shaped types are dumped"); callers convert such values before
-dumping. They raise `NotImplementedError`, like `add_implicit_resolver`.
+dumping. They raise `NotImplementedError`, like `add_implicit_resolver`, and so
+will the same methods on the Loader and Dumper classes: `add_constructor`,
+`add_multi_constructor`, `add_implicit_resolver` and `add_path_resolver` on the
+Loaders, and `add_representer`, `add_multi_representer`,
+`add_implicit_resolver` and `add_path_resolver` on the Dumpers.
 
 Of PyYAML's low-level API only `compose` (and `compose_all`) will be offered, in
-Phase 2, returning the node tree the parser already builds. `scan`, `parse`,
+Phase 2, built from the node tree the parser already builds. `scan`, `parse`,
 `emit` and `serialize` are not: the parser produces no tokens or events (see "A
-dedicated parser"), and emulating them would mean a second parser design.
-Decided 2026-11-22.
+dedicated parser"), and emulating them would mean a second parser design. They
+will raise `NotImplementedError` with a message, like the extension hooks,
+rather than be missing. Decided 2026-11-22.
 
-### Comments can be kept through a load and dump (Phase 2)
+The nodes `compose` returns have PyYAML's shape (`yaml.nodes`): `Node`,
+`ScalarNode`, `CollectionNode`, `SequenceNode` and `MappingNode`, with `tag`,
+`value`, `start_mark`, `end_mark`, and `style` or `flow_style`, so code that
+walks PyYAML's nodes keeps working. They are public, in `yays.nodes` and at the
+top level (`yays.ScalarNode`), as in PyYAML. `compose` converts the parser's own
+tree into them; that tree, now in `yays/nodes.py`, moves to an internal module
+of another name, so `yays.nodes` holds only the public classes. The tags of
+these nodes follow YAYS's schema, not the core schema: a scalar is
+`tag:yaml.org,2002:str`, or `tag:yaml.org,2002:null` where it loads as null, so
+`42` composes as a string. Decided 2026-11-22.
+
+### Comments are kept by `YAML()` in round-trip mode (Phase 2)
 
 Comments are not part of the data, and SPEC §12.4 rule 8 lets an implementation
 offer a way to keep them. py-yays will offer one that keeps comments and key
-order through a load and dump, as ruamel.yaml's round-trip mode does. Which API
-offers it (the `YAML()` object, a keyword, or both) is not decided yet. Decided
-2026-11-22.
+order through a load and dump, as ruamel.yaml's round-trip mode does, in the
+same place: `YAML()`, whose default `typ` is `"rt"`, loads into dict and list
+subclasses that carry the comments (and the styles above), and dumps them back.
+The other `typ` values and the PyYAML-style functions return plain dicts and
+lists and drop comments. `YAML().dump`, whatever its `typ`, accepts these two
+subclasses as mappings and sequences, an exception to "Only JSON-shaped types
+are dumped" that `safe_dump` does not share. ruamel.yaml users get the behavior
+they had without changing code. Decided 2026-11-22.
 
 ### Names
 
@@ -228,7 +272,7 @@ The spec leaves these to each implementation and requires them to be documented.
 | Float text | §12.2.1 | `repr()`: the shortest text that converts back to exactly the same binary64 `float`. Meets rule 3. |
 | Subclasses of accepted types (`OrderedDict`, `IntEnum`, ...) | §12.1 rule 5 | Refused with `RepresenterError`: only the exact types are accepted, as in PyYAML's `safe_dump`. |
 | Limits (document size, nesting depth, scalar length, ...) | §13.4 | Collections may be nested at most 127 levels deep, on load and on dump. Dumping an `int` with more digits than `sys.get_int_max_str_digits()` allows (4300 by default) raises `RepresenterError`. Nothing else is limited, beyond available memory. |
-| Keeping comments | §12.4 rule 8 | Comments are discarded on load and never written. A way to keep them is planned (see "Comments can be kept through a load and dump"). |
+| Keeping comments | §12.4 rule 8 | Comments are discarded on load and never written. `YAML()` in round-trip mode will keep them (Phase 2; see "Comments are kept by `YAML()` in round-trip mode"). |
 | json-mode layout | §12.6 rule 7 | As `json.dumps`: one line with `, ` and `: ` separators when `indent` is `None` (the default), otherwise one entry per line indented by `indent` spaces. |
 | Reports for a document that is then rejected | §11.3 (see IMPLEMENTING.md, "Reporting") | Casts and pairs are reported as they are found, so some may be reported before the error. |
 | Open spec questions | Appendix B | py-yays follows the provisional answers until they are decided: keys equal under the core schema are distinct (Q9), and the dumper quotes null-like keys and, with `quote_typed_strings=True`, typed-looking keys; raw C1 controls and U+FEFF in quoted scalars are rejected (Q10); `\U` escapes above U+10FFFF are errors (Q11); a leading byte order mark does not count towards columns (Q12); tabs before a flow node on the line after its key or `-` are rejected (Q14). |
