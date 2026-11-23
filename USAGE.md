@@ -228,6 +228,7 @@ follows PyYAML's defaults rather than ruamel.yaml's: non-ASCII characters are
 escaped unless `allow_unicode` is set, and strings such as `8080` are written
 plain. Pass `quote_typed_strings=True` to quote them as ruamel.yaml does.
 `YAML(typ="safe")` (and `"base"`, `"unsafe"`, `"full"`, which behave the same)
-writes collections of scalars in flow style, as ruamel.yaml does. The default, `typ="rt"`, will keep comments, key order and styles through
-a load and dump, as ruamel.yaml's does (DESIGN.md); the other `typ` values and
-the PyYAML-style functions drop comments.
+writes collections of scalars in flow style, as ruamel.yaml does. The default,
+`typ="rt"`, will keep comments, key order and styles through a load and dump, as
+ruamel.yaml's does (DESIGN.md); the other `typ` values and the PyYAML-style
+functions drop comments.

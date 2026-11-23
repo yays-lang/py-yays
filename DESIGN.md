@@ -172,10 +172,10 @@ SHOULD NOT write markers unless asked, so py-yays writes `x` alone, unless
 `YAML()` will write output with the same defaults as `safe_dump`, not
 ruamel.yaml's: `allow_unicode` off, null written `null`, no `...` after a root
 scalar, input key order. One set of defaults keeps the two APIs from producing
-different documents for the same data, except for the layout below. Callers who need output closer to
-ruamel.yaml's turn on `quote_typed_strings`, which quotes typed-looking strings
-(`'8080'`) as ruamel.yaml does, so other YAML 1.2 tools read them as strings
-too.
+different documents for the same data, except for the layout below. Callers who
+need output closer to ruamel.yaml's turn on `quote_typed_strings`, which quotes
+typed-looking strings (`'8080'`) as ruamel.yaml does, so other YAML 1.2 tools
+read them as strings too.
 
 The one exception is the layout of `YAML(typ="safe")`: as in ruamel.yaml, it
 writes collections that hold only scalars in flow style (`a: [1, 2]`), as
@@ -224,8 +224,8 @@ Of PyYAML's low-level API only `compose` (and `compose_all`) will be offered, in
 Phase 2, built from the node tree the parser already builds. `scan`, `parse`,
 `emit` and `serialize` are not: the parser produces no tokens or events (see "A
 dedicated parser"), and emulating them would mean a second parser design. They
-will raise `NotImplementedError` with a message, like the extension hooks, rather
-than be missing. Decided 2026-11-22.
+will raise `NotImplementedError` with a message, like the extension hooks,
+rather than be missing. Decided 2026-11-22.
 
 The nodes `compose` returns have PyYAML's shape (`yaml.nodes`): `Node`,
 `ScalarNode`, `CollectionNode`, `SequenceNode` and `MappingNode`, with `tag`,
@@ -246,10 +246,10 @@ order through a load and dump, as ruamel.yaml's round-trip mode does, in the
 same place: `YAML()`, whose default `typ` is `"rt"`, loads into dict and list
 subclasses that carry the comments (and the styles above), and dumps them back.
 The other `typ` values and the PyYAML-style functions return plain dicts and
-lists and drop comments. `YAML().dump`, whatever its `typ`, accepts these two subclasses as
-mappings and sequences, an exception to "Only JSON-shaped types are dumped"
-that `safe_dump` does not share. ruamel.yaml users get the behavior they had without
-changing code. Decided 2026-11-22.
+lists and drop comments. `YAML().dump`, whatever its `typ`, accepts these two
+subclasses as mappings and sequences, an exception to "Only JSON-shaped types
+are dumped" that `safe_dump` does not share. ruamel.yaml users get the behavior
+they had without changing code. Decided 2026-11-22.
 
 ### Names
 
