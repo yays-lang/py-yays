@@ -139,11 +139,11 @@ class TestTypes:
 
 
 class TestUnchanged:
-    """API.md, "Round-trip mode", "Byte for byte"."""
+    """API.md, "Round-trip mode", "Line for line"."""
 
     @pytest.mark.parametrize("text", UNCHANGED)
     def test_byte_for_byte(self, text):
-        # API.md, "Byte for byte".
+        # API.md, "Line for line".
         assert again(text) == text
 
     def test_in_a_wider_layout(self):

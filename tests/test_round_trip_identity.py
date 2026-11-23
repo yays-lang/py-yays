@@ -198,6 +198,35 @@ class TestEdits:
         out = text_of(y, data)
         assert out == "a: |\n  x\nb: 1\n" and load(out) == {"a": "x\n", "b": "1"}
 
+    def test_reordering_counts_as_a_change(self):
+        y = yays.YAML()
+        data = y.load("a: 1   # a\nb: 2\n")
+        data["a"] = data.pop("a")
+        assert text_of(y, data) == "b: 2\na: 1\n"
+
+    def test_moved_value_is_written_by_the_settings(self):
+        # API.md: kept only where it was read.
+        y = yays.YAML()
+        data = y.load("a:\n    x:\n        y: 1\nb: 2\n")
+        data["b"] = data["a"]["x"]
+        assert text_of(y, data) == "a:\n    x:\n        y: 1\nb:\n  y: 1\n"
+        assert text_of(y, data["a"]) == "x:\n  y: 1\n"
+
+    def test_dropped_item_comments_mean_the_settings(self):
+        y = yays.YAML()
+        data = y.load("- 'a'   # a\n- b\n")
+        data[:] = list(data)
+        assert text_of(y, data) == "- a\n- b\n"
+
+    def test_compact_first_entry_moved(self):
+        y = yays.YAML()
+        data = y.load("- a: 1   # one\n  b: 2\n")
+        data[0].insert(0, "z", "0")
+        assert text_of(y, data) == "- z: '0'\n  a: 1   # one\n  b: 2\n"
+        data = y.load("- a: 1   # one\n  b: 2\n")
+        del data[0]["a"]
+        assert text_of(y, data) == "- b: 2\n"
+
     def test_changed_scalar_root(self):
         y = yays.YAML()
         assert text_of(y, "new") == "new\n"
@@ -218,6 +247,25 @@ class TestSettingsThatWin:
         assert len(records) == 1 and records[0].levelno == logging.INFO
         assert "indent" in records[0].reformatted
 
+    def test_reindented_entries_keep_their_scalars_and_comments(self, caplog):
+        # API.md: a setting changes only what it governs.
+        text = "a:\n    b: 'x'   # c\n    d: \"\\x41\"\n    e: [ p ,q ]\n"
+        y = yays.YAML()
+        y.indent(mapping=2, sequence=2, offset=0)
+        with caplog.at_level(logging.INFO, logger="yays"):
+            out = text_of(y, y.load(text))
+        assert out == "a:\n  b: 'x'   # c\n  d: \"\\x41\"\n  e: [ p ,q ]\n"
+        assert [r.reformatted for r in caplog.records if hasattr(r, "reformatted")] == [["indent"]]
+
+    def test_matching_ruamel_boilerplate_keeps_the_file(self, caplog):
+        text = "steps:\n  - name: a\n    run: 'x'\n"
+        y = yays.YAML()
+        y.indent(mapping=2, sequence=4, offset=2)
+        y.width = 4096
+        with caplog.at_level(logging.INFO, logger="yays"):
+            assert text_of(y, y.load(text)) == text
+        assert not [r for r in caplog.records if hasattr(r, "reformatted")]
+
     def test_explicit_settings_that_change_nothing_do_not_log(self, caplog):
         text = "a:\n  b: 1\n"
         y = yays.YAML()
@@ -234,6 +282,8 @@ class TestSettingsThatWin:
             ("width", 12, "a: [one, two, three, four]\n", "a: [one, two,\n  three, four]\n"),
             ("default_flow_style", False, "a: [x]\n", "a:\n- x\n"),
             ("default_style", '"', "a: x\n", '"a": "x"\n'),
+            ("sort_keys", True, "b: 1   # b\na: 2\n", "a: 2\nb: 1   # b\n"),
+            ("line_break", "\n", "a: 1\r\nb: 2\r\n", "a: 1\nb: 2\n"),
         ],
     )
     def test_layout_settings_win(self, name, value, text, expected, caplog):
