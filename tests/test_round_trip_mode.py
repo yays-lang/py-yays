@@ -75,14 +75,14 @@ UNCHANGED = [
     "name: café   # 日本語\n",
     # Aligned comments.
     "a: 1      # x\nbbb: 22   # y\n",
-    # A tab before a comment is whitespace (SPEC §5).
-    "a: 1\t# tab\n",
     # A root sequence and indented comment lines.
     "# items\n- a\n  # about b\n- b\n",
 ]
 
 
 class TestTypes:
+    """API.md, "Round-trip mode", "What load returns"."""
+
     def test_commented_types(self):
         data = rt().load("a: {b: c}\nl: [x]\nlit: |\n  t\nf: >\n  u\nq: 'v'\n")
         assert type(data) is yays.comments.CommentedMap
@@ -136,6 +136,8 @@ class TestTypes:
 
 
 class TestUnchanged:
+    """API.md, "Round-trip mode", "Byte for byte"."""
+
     @pytest.mark.parametrize("text", UNCHANGED)
     def test_byte_for_byte(self, text):
         # API.md, "Byte for byte".
@@ -158,6 +160,8 @@ class TestUnchanged:
 
 
 class TestRewritten:
+    """API.md, "Round-trip mode", "Byte for byte" (what is rewritten) and "Not kept"."""
+
     @pytest.mark.parametrize(
         ("text", "expected"),
         [
@@ -180,10 +184,32 @@ class TestRewritten:
             # Comments around a scalar root or a flow root are not kept.
             ("# gone\nx  # gone\n", "x\n"),
             ("# gone\n{a: b}\n", "{a: b}\n"),
+            ("{a: b}\n# gone\n", "{a: b}\n"),
+            # A tab before a comment is written as spaces to its column.
+            ("a: 1\t# tab\n", "a: 1 # tab\n"),
+            # A byte order mark and CRLF line breaks (SPEC §4).
+            ("\ufeffa: 1   # c\r\nb: 2\r\n", "a: 1   # c\nb: 2\n"),
+            # Comments on the marker lines.
+            ("--- # start\na: b\n... # end\n", "a: b\n"),
+            # An unneeded indentation indicator, and spacing after '-'.
+            ("a: |2\n  x\n", "a: |\n  x\n"),
+            ("-   x\n", "- x\n"),
         ],
     )
     def test_rewritten(self, text, expected):
         assert again(text) == expected
+
+    def test_comment_line_never_left_of_column_zero(self):
+        text = "a:\n  b: 1\n# low\n  c: 2\n"
+        assert again(text, indent=(1, 2, 0)) == "a:\n b: 1\n# low\n c: 2\n"
+
+    def test_folded_with_a_more_indented_line(self):
+        y = rt()
+        text = "f: >\n  a\n   b\n"
+        assert again(text) == text  # unchanged: written as loaded
+        data = y.load(text)
+        data["f"] = "x\n y\n"
+        assert text_of(y, data) == "f: |\n  x\n   y\n"  # changed: written literal
 
     def test_long_flow_is_wrapped(self):
         words = ", ".join(f"w{i:02d}" for i in range(30))
@@ -196,10 +222,13 @@ class TestRewritten:
         data["f"] = "alpha beta gamma delta epsilon zeta\n"
         out = text_of(y, data)
         assert out.startswith("f: >\n") and load(out) == {"f": data["f"]}
+        assert all(len(line) <= 20 for line in out.splitlines())
         assert type(data["f"]) is yays.scalarstring.FoldedScalarString
 
 
 class TestPlacement:
+    """API.md, "Round-trip mode", "Where a comment goes"."""
+
     def test_head_comments_belong_to_the_root(self):
         y = rt()
         data = y.load("# licence\n\nfirst: 1\nsecond: 2\n")
@@ -223,18 +252,72 @@ class TestPlacement:
         assert text_of(y, data) == "a: 1\nb: 2\n# tail\n"
 
     def test_comment_lines_move_with_their_entry(self):
+        # "# about a" is a head comment; a key popped and added again is new.
         y = rt()
         data = y.load("# about a\na: 1\n# about b\nb: 2\n")
         value = data.pop("a")
         data["a"] = value
-        assert text_of(y, data) == "# about b\nb: 2\n# about a\na: 1\n"
+        assert text_of(y, data) == "# about a\n# about b\nb: 2\na: 1\n"
+        data = y.load("x: 0\n# about a\na: 1\nb: 2\n")
+        value = data.pop("a")
+        assert text_of(y, data) == "x: 0\nb: 2\n"
+
+    def test_comment_line_after_a_sequence_without_indentation(self):
+        y = rt()
+        text = "s:\n- x\n# about b\nb: 1\n"
+        data = y.load(text)
+        del data["s"]
+        assert text_of(y, data) == "# about b\nb: 1\n"
+        data = y.load(text)
+        del data["b"]
+        assert text_of(y, data) == "s:\n- x\n"
+
+    def test_comment_line_between_depths(self):
+        y = rt()
+        text = "a:\n  x: 0\n  b:\n    c: 1\n  # mid\nd: 2\n"
+        data = y.load(text)
+        del data["d"]
+        assert text_of(y, data) == "a:\n  x: 0\n  b:\n    c: 1\n  # mid\n"
+        data = y.load(text)
+        del data["a"]["b"]
+        assert text_of(y, data) == "a:\n  x: 0\n  # mid\nd: 2\n"
+        data["a"]["y"] = "1"
+        assert text_of(y, data) == "a:\n  x: 0\n  y: 1\n  # mid\nd: 2\n"
+        deeper = y.load("a:\n  x: 0\n  b:\n    c: 1\n    # deep\nd: 2\n")
+        del deeper["a"]["b"]
+        assert text_of(y, deeper) == "a:\n  x: 0\nd: 2\n"
+
+    def test_comment_lines_inside_an_item_mapping(self):
+        y = rt()
+        text = "- a: 1\n  # about b\n  b: 2\n"
+        assert again(text) == text
+        data = y.load(text)
+        del data[0]["b"]
+        assert text_of(y, data) == "- a: 1\n"
+
+    def test_compact_entries_own_their_comments(self):
+        # The end-of-line comment is the innermost entry's, the lines before are
+        # the outermost's.
+        y = rt()
+        data = y.load("- x\n# before\n- a: 1  # c\n  b: 2\n")
+        del data[1]["a"]
+        assert text_of(y, data) == "- x\n# before\n- b: 2\n"
+        data = y.load("- x\n# before\n- a: 1  # c\n  b: 2\n")
+        del data[1]
+        assert text_of(y, data) == "- x\n"
 
     def test_blank_lines_after_a_block_scalar(self):
         text = "a: |\n  x\n\n\nb: c\n"
         assert again(text) == text
+        y = rt()
+        data = y.load(text)
+        del data["b"]
+        assert text_of(y, data) == "a: |\n  x\n"
 
 
 class TestEdits:
+    """API.md, "Round-trip mode", "Changes to the data"."""
+
     def test_changed_value_keeps_its_comment_column(self):
         y = rt()
         data = y.load("a: 1      # x\nbbb: 22   # y\n")
@@ -269,14 +352,14 @@ class TestEdits:
         y = rt(preserve_quotes=True)
         data = y.load("q: 'x'\n")
         data["q"] = "two\nlines"
-        out = text_of(y, data)
-        assert load(out) == {"q": "two\nlines"}
+        # Single quotes cannot hold a line break; a multi-line string is literal.
+        assert text_of(y, data) == "q: |-\n  two\n  lines\n"
 
     def test_replaced_collection_uses_the_settings(self):
         y = rt()
         data = y.load("a: {b: c}   # x\n")
         data["a"] = {"d": "e"}
-        assert text_of(y, data) == "a:   # x\n  d: e\n"
+        assert text_of(y, data) == "a:          # x\n  d: e\n"  # the column is kept
 
     def test_sequence_edits_keep_comments(self):
         y = rt()
@@ -297,15 +380,29 @@ class TestEdits:
         data = y.load("- a   # a\n- b   # b\n")
         data[:] = ["x", "y"]
         assert text_of(y, data) == "- x\n- y\n"
+        data = y.load("- a   # a\n- b   # b\n- c   # c\n")
+        del data[0:1]
+        assert text_of(y, data) == "- b\n- c\n"
+
+    def test_extend_keeps_item_comments(self):
+        y = rt()
+        data = y.load("- a   # a\n")
+        data.extend(["b"])
+        data += ["c"]
+        assert text_of(y, data) == "- a   # a\n- b\n- c\n"
 
     def test_copies(self):
         y = rt()
         data = y.load("# head\na: 1   # x\n")
         assert text_of(y, copy.deepcopy(data)) == "# head\na: 1   # x\n"
         assert text_of(y, dict(data)) == "a: 1\n"
+        nested = y.load(UNCHANGED[0])
+        assert text_of(y, copy.deepcopy(nested)) == UNCHANGED[0]
 
 
 class TestMethods:
+    """API.md, "Round-trip mode", "Changing comments and styles"."""
+
     def test_insert(self):
         y = rt()
         data = y.load("a: 1\nc: 3\n")
@@ -322,6 +419,12 @@ class TestMethods:
         assert text_of(y, data) == "a: 1  # see #12\nbb: 2 #raw\n"  # aligned with a's
         data.yaml_add_eol_comment("at ten", "a", column=10)
         assert text_of(y, data).splitlines()[0] == "a: 1      # at ten"
+
+    def test_default_column_when_the_previous_comment_does_not_fit(self):
+        y = rt()
+        data = y.load("a: 1  # x\nlong_key: value\n")
+        data.yaml_add_eol_comment("y", "long_key")
+        assert text_of(y, data) == "a: 1  # x\nlong_key: value  # y\n"
 
     def test_add_eol_comment_to_an_item(self):
         y = rt()
@@ -347,6 +450,9 @@ class TestMethods:
         data = y.load("a: 1\nb: 2\n")
         data.yaml_set_comment_before_after_key("b", before="about b")
         assert text_of(y, data) == "a: 1\n# about b\nb: 2\n"
+        nested = y.load("a:\n  b: 1\n  c: 2\n")
+        nested["a"].yaml_set_comment_before_after_key("c", before="about c", indent=4)
+        assert text_of(y, nested) == "a:\n  b: 1\n    # about c\n  c: 2\n"  # absolute
         with pytest.raises(NotImplementedError):
             data.yaml_set_comment_before_after_key("b", after="x")
 
@@ -362,6 +468,8 @@ class TestMethods:
 
 
 class TestDumping:
+    """API.md, "Round-trip mode", "Dumping"."""
+
     def test_safe_dump_refuses_the_commented_types(self):
         data = rt().load("a: b\n")
         with pytest.raises(yays.RepresenterError):
@@ -373,13 +481,24 @@ class TestDumping:
         assert text_of(yays.YAML(typ=typ), data) == "a: b   # c\n"
 
     def test_edited_output_is_always_yays(self):
-        # SPEC §12: random replacements keep the document loadable as the data.
+        # SPEC §12: random replacements, at every depth, keep the document
+        # loadable as the data.
         rng = random.Random(20261123)
         y = rt()
+
+        def collections(node):
+            if isinstance(node, (dict, list)):
+                yield node
+                for child in node.values() if isinstance(node, dict) else node:
+                    yield from collections(child)
+
         for text in UNCHANGED:
-            data = y.load(text)
-            target = data if isinstance(data, dict) else {}
-            for key in list(target)[:2]:
-                target[key] = random_data(rng)
-            out = text_of(y, data)
-            assert load(out) == load(text_of(yays.YAML(typ="safe"), data)), out
+            for _ in range(5):
+                data = y.load(text)
+                for target in list(collections(data)):
+                    keys = list(target) if isinstance(target, dict) else range(len(target))
+                    for key in list(keys)[:1]:
+                        if rng.random() < 0.5:
+                            target[key] = random_data(rng)
+                out = text_of(y, data)
+                assert load(out) == load(text_of(yays.YAML(typ="safe"), data)), out
