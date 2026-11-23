@@ -68,7 +68,8 @@ covers how py-yays realizes it in Python. In particular:
 6. **Composing.** `compose` runs steps 1 to 5, so it accepts, rejects and
    reports exactly as `load` does, then converts the tree into the public node
    classes of `nodes.py`, with YAYS's tags and PyYAML's marks, and discards the
-   data. Building the data it does not return costs time, but keeps one place
+   data. The constructor and the converter decide null the same way, through
+   `schema.py` (`loads_as_null`; keys are never null). Building the data it does not return costs time, but keeps one place
    that decides what is a valid document.
 
 **Why not PyYAML's scanner, parser and composer?** YAYS's grammar is small: no

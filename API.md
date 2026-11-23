@@ -65,24 +65,25 @@ yields exactly one value. A stream with more than one document is an error.
 
 ## Composing
 
-### `compose(stream, Loader=Loader)`
+### `compose(stream, Loader=Loader, *, allow_surrogate_pairs=True)`
 
 Parses one YAYS document and returns its root node, without building Python
 data, as PyYAML's `compose` does. Use it when the positions of values matter,
 for example to point a user at the line of a bad setting.
 
-- **stream** as for `safe_load`; **Loader** any Loader class (they all behave
-  the same).
+- **stream** and **allow_surrogate_pairs** as for `safe_load`; **Loader** any
+  Loader class (they all behave the same).
 - **Returns** a `MappingNode`, `SequenceNode` or `ScalarNode` (see
   [Nodes](#nodes)).
 - **Raises** exactly what `safe_load` raises for the same input, including
-  `ConstructorError` for a duplicate key: `compose` accepts the same documents
-  as `load`.
+  `ConstructorError` for a duplicate key, which PyYAML's `compose` accepts: a
+  document with a duplicate key is not a YAYS document (SPEC §3.2), and
+  `compose` accepts exactly the documents `load` does.
 - **Warns and logs** exactly as `safe_load` does for the same input: a
   scalar's tag is where YAYS decides that `42` is a string, so its casts are
   reported here too, and so are surrogate pairs.
 
-### `compose_all(stream, Loader=Loader)`
+### `compose_all(stream, Loader=Loader, *, allow_surrogate_pairs=True)`
 
 A generator, as in PyYAML. It yields exactly one node; a stream with more than
 one document is an error, as for `load_all`.
@@ -102,8 +103,9 @@ The classes of PyYAML's `yaml.nodes`, importable from `yays.nodes` and from
 
 `repr()` is PyYAML's (`ScalarNode(tag='tag:yaml.org,2002:str', value='a')`).
 
-- **`value`**: for a `ScalarNode`, the scalar's text as loaded, with escapes
-  decoded and block scalars folded and chomped (`str`); for a `SequenceNode`, a
+- **`value`**: for a `ScalarNode`, the scalar's text (`str`), with escapes
+  decoded and block scalars folded and chomped, even when it is tagged null
+  (`'~'`, `'null'`, `''`); for a `SequenceNode`, a
   list of nodes; for a `MappingNode`, a list of `(key_node, value_node)`
   tuples, in document order.
 - **`tag`**: YAYS's schema, not the core schema (DESIGN.md):
@@ -115,22 +117,32 @@ The classes of PyYAML's `yaml.nodes`, importable from `yays.nodes` and from
 - **`style`** (scalars): `None` for plain and empty scalars, `"'"`, `'"'`,
   `"|"` or `">"` otherwise, as PyYAML.
 - **`flow_style`** (collections): `True` for `[...]` and `{...}`, `False` for
-  block collections.
+  block collections, and `None` for a block sequence at the indentation of its
+  key (`a:` then `- x` in the same column), as PyYAML gives it.
 - **`start_mark`, `end_mark`**: `Mark`s (see [Exceptions](#exceptions)) with
-  `index`, `line` and `column` counted as in error messages (0-based, in code
-  points). `buffer` and `pointer` are `None`. They are where PyYAML puts them:
+  `index`, `line` and `column` 0-based and counted in code points, as in the
+  `Mark` of an error; `name` as PyYAML's (`<unicode string>`, `<byte string>`,
+  `<file>` or the file's name). `buffer` and `pointer` are `None`. They are
+  where PyYAML puts them:
   - a plain or quoted scalar: from its first character (the opening quote) to
     just after its last (the closing quote);
   - an empty value: both just after its `:` or `-`;
   - a block scalar: from its `|` or `>` to the start of the line after the
-    last line it takes up;
+    last line it takes up, which includes its trailing blank lines whatever
+    its chomping, but not a comment line after them; at the end of a stream
+    with no final line break, the end of the stream;
   - a flow collection: from its `[` or `{` to just after its `]` or `}`;
   - a block collection: from its first key or `-` to the start of what follows
-    it: the first character of the next line with content, the `...` marker,
-    or the end of the stream after any trailing comments and blank lines.
+    it, skipping comment and blank lines: the next key or `-`, the `...`
+    marker, or the end of the stream.
 
   For every document that both py-yays and PyYAML accept, the marks equal
-  PyYAML's, except that a leading byte order mark is not counted (SPEC Q12).
+  PyYAML's, with two exceptions: a leading byte order mark is not counted
+  (SPEC Q12), and U+0085, U+2028 and U+2029, which PyYAML counts as line
+  breaks, are content in YAYS (SPEC §4.3), so lines after one are numbered
+  differently.
+- **Equality**: nodes compare by identity, as PyYAML's do. Their attributes
+  are plain and can be changed.
 
 ## Dumping
 
@@ -213,7 +225,7 @@ Values outside these limits raise `ValueError`.
 
 | Classes | py-yays |
 |---------|--------|
-| `BaseLoader`, `SafeLoader`, `FullLoader`, `Loader`, `UnsafeLoader` | All load YAYS the same way. Constructor: `Loader(stream, *, allow_surrogate_pairs=True)`; methods `check_data()`, `get_data()`, `get_single_data()`, `check_node()`, `get_node()`, `get_single_node()` and `dispose()`, as PyYAML's. A Loader reads its one document once, as data or as a node; a second `get_*` call raises `ValueError`. Unlike PyYAML's `BaseLoader`, which loads null as the string `"null"` or `""`, py-yays's loads it as `None`. |
+| `BaseLoader`, `SafeLoader`, `FullLoader`, `Loader`, `UnsafeLoader` | All load YAYS the same way. Constructor: `Loader(stream, *, allow_surrogate_pairs=True)`; methods `check_data()`, `get_data()`, `get_single_data()`, `check_node()`, `get_node()`, `get_single_node()` and `dispose()`, as PyYAML's. A Loader reads its one document once, as data or as a node: then `check_data()` and `check_node()` return `False`, and a second `get_*` call raises `ValueError`. Unlike PyYAML's `BaseLoader`, which loads null as the string `"null"` or `""`, py-yays's loads it as `None`. |
 | `BaseDumper`, `SafeDumper`, `Dumper` | All write YAYS the same way. Constructor: `Dumper(stream, **kwds)`, with the keywords above. |
 | `CBaseLoader`, `CSafeLoader`, `CFullLoader`, `CLoader`, `CUnsafeLoader`, `CBaseDumper`, `CSafeDumper`, `CDumper` | Aliases of the classes above, so `from yaml import CSafeLoader` keeps working. py-yays has no C extension, and `__with_libyaml__` is `False`. |
 
