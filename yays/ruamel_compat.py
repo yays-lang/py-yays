@@ -10,13 +10,32 @@ from __future__ import annotations
 import io
 import pathlib
 from collections.abc import Callable, Iterable, Iterator
+from dataclasses import replace
 from typing import Any
 
 from . import core, roundtrip
+from .comments import CommentedMap, CommentedSeq, Document
 from .nodes import Node
+from .reporting import logger
 from .unsupported import refuse
 
 __all__ = ["YAML"]
+
+#: The layout settings that win over a loaded document where it differs, by
+#: attribute, with the name the INFO record gives them (API.md, "Settings that win").
+_LAYOUT = {
+    "map_indent": "indent",
+    "sequence_indent": "indent",
+    "sequence_dash_offset": "indent",
+    "block_seq_indent": "indent",
+    "width": "width",
+    "default_flow_style": "default_flow_style",
+    "default_style": "default_style",
+    "explicit_start": "explicit_start",
+    "explicit_end": "explicit_end",
+    "sort_keys": "sort_keys",
+    "line_break": "line_break",
+}
 
 _TYPS = ("rt", "safe", "base", "unsafe", "full")
 
@@ -94,18 +113,31 @@ class YAML:
         self.allow_duplicate_keys: bool = False
         self.version: object = None
         self.mode = "yays"
-        self.quote_typed_strings = False
+        # Round-trip mode quotes typed-looking strings it writes (the owner,
+        # 2026-11-23; SPEC §12.5 rule 4 allows it for a write-back).
+        self.quote_typed_strings = rt
         self.allow_surrogate_pairs = True
         self.sort_keys = False
         self.representer = _Hooks()
         self.constructor = _Hooks()
         self._old_indent: int | None = None
+        #: The layout settings the program set (API.md, "Settings that win").
+        self._explicit: set[str] = set()
+        #: A scalar root loaded in round-trip mode, with its document.
+        self._scalar_root: tuple[object, Document] | None = None
+        self._ready = True
+
+    def __setattr__(self, name: str, value: object) -> None:
+        if getattr(self, "_ready", False) and name in _LAYOUT:
+            self._explicit.add(_LAYOUT[name])
+        object.__setattr__(self, name, value)
 
     # -- indentation ---------------------------------------------------------------
 
     def _indent(
         self, mapping: int | None = None, sequence: int | None = None, offset: int | None = None
     ) -> None:
+        self._explicit.add("indent")
         if mapping is not None:
             self.map_indent = mapping
         if sequence is not None:
@@ -121,6 +153,7 @@ class YAML:
 
     @indent.setter
     def indent(self, value: int) -> None:
+        self._explicit.add("indent")
         self._old_indent = value
 
     @property
@@ -149,11 +182,14 @@ class YAML:
         if isinstance(stream, pathlib.Path):
             stream = stream.read_bytes()
         if "rt" in self.typ:
-            return roundtrip.load(
+            data, document = roundtrip.load(
                 stream,
                 allow_surrogate_pairs=bool(self.allow_surrogate_pairs),
                 preserve_quotes=bool(self.preserve_quotes),
             )
+            if data is None or isinstance(data, str):
+                self._scalar_root = (data, document)
+            return data
         return core.load(stream, allow_surrogate_pairs=bool(self.allow_surrogate_pairs))
 
     def load_all(self, stream: object) -> Iterator[Any]:
@@ -208,6 +244,32 @@ class YAML:
             layout=layout,
         )
 
+    def _write(self, data: object, options: core.DumpOptions) -> str:
+        """Dump in round-trip mode, writing back what the program did not change;
+        log when settings the program set change it (API.md, "Settings that win")."""
+        root = self._scalar_root
+        if root is not None and data is root[0] and options.emit.mode == "yays":
+            document = root[1]
+            if not self._explicit:
+                return ("\ufeff" if document.bom else "") + "".join(document.raw)
+        explicit = frozenset(self._explicit) if options.emit.mode == "yays" else frozenset()
+        text = core.dump(data, _with_explicit(options, explicit), roundtrip=True)
+        if explicit and _loaded(data):
+            plain = core.dump(data, _with_explicit(options, frozenset()), roundtrip=True)
+            if plain != text:
+                names = sorted(
+                    name
+                    for name in explicit
+                    if core.dump(data, _with_explicit(options, frozenset({name})), roundtrip=True)
+                    != plain
+                )
+                logger.info(
+                    "the settings %s reformatted the document",
+                    ", ".join(names),
+                    extra={"reformatted": names},
+                )
+        return text
+
     def dump(
         self,
         data: object,
@@ -219,7 +281,7 @@ class YAML:
         if stream is None:
             raise TypeError("dump needs a stream argument, as in ruamel.yaml")
         options = self._options()
-        text = core.dump(data, options, roundtrip=True)
+        text = self._write(data, options)
         if transform is not None:
             text = transform(text)
         if isinstance(stream, pathlib.Path):
@@ -270,3 +332,14 @@ class YAML:
 
     def serialize_all(self, *args: object, **kwds: object) -> None:
         refuse("serialize_all")
+
+
+def _with_explicit(options: core.DumpOptions, explicit: frozenset[str]) -> core.DumpOptions:
+    # Without "sort_keys" among them, the keys stay in their order, as a document
+    # written back with no settings would have them.
+    sort_keys = options.sort_keys and "sort_keys" in explicit
+    return core.DumpOptions(replace(options.emit, explicit=explicit), options.encoding, sort_keys)
+
+
+def _loaded(data: object) -> bool:
+    return isinstance(data, (CommentedMap, CommentedSeq)) and data.yays_format.document is not None

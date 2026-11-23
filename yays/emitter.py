@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .comments import Entry, Eol, Format, Line
+from .comments import Document, Entry, Eol, Format, Line, Span
 from .error import RepresenterError
 from .parser import MAX_KEY_LENGTH, Parser
 from .representer import Tree
@@ -16,7 +16,15 @@ from .scalarstring import (
     LiteralScalarString,
     SingleQuotedScalarString,
 )
-from .schema import NOT_ALLOWED_RAW, can_be_plain, core_type
+from .schema import NOT_ALLOWED_RAW, can_be_plain, core_type, is_marker
+
+
+class _Raw(str):
+    """A line written back as it was read, with its own line break (or none, at
+    the end of a document that has no final one)."""
+
+    __slots__ = ()
+
 
 #: Round-trip mode's comments and styles: for the id of each collection in the
 #: tree, its format and its entries (by key for a mapping, by index for a sequence).
@@ -73,6 +81,10 @@ class EmitOptions:
     #: ruamel.yaml's layout (map_indent, sequence_indent, sequence_dash_offset),
     #: for ``YAML()``; None for PyYAML's, from ``indent`` (API.md, "ruamel.yaml").
     layout: tuple[int, int, int] | None = None
+    #: Round-trip mode: the layout settings the program set, which win over the
+    #: document where it differs (API.md, "Settings that win"); and whether a set
+    #: ``line_break`` makes every line break LF.
+    explicit: frozenset[str] = frozenset()
 
 
 def _key_length_check(written: str) -> str:
@@ -90,6 +102,12 @@ class _YaysEmitter:
         #: Round-trip mode: the comments and styles of each collection, by the id
         #: of the collection in the tree (``representer.represent``).
         self.formats = formats or {}
+        found = self.formats.get(0)
+        #: Round-trip mode: the document the root was loaded from, and whether the
+        #: data is unchanged since.
+        self.doc: Document | None = found[0] if found else None
+        self.doc_same: bool = bool(found and found[1])
+        self.explicit = options.explicit
         #: Where the last block scalar ended: (index of the line after it in the
         #: output, the column its lines start at, whether it keeps trailing breaks).
         self.after_block: tuple[int, int, bool] | None = None
@@ -263,7 +281,10 @@ class _YaysEmitter:
     def use_flow(self, value: dict | list) -> bool:
         kept = self.formats.get(id(value))
         if kept is not None and kept[0].flow is not None:
-            return kept[0].flow
+            # A set default_flow_style wins over the loaded style; one set by fa
+            # wins over it (API.md, "Settings that win").
+            if kept[0].dirty or "default_flow_style" not in self.explicit:
+                return kept[0].flow
         style = self.options.default_flow_style
         if style is None:
             items = value.values() if isinstance(value, dict) else value
@@ -356,12 +377,22 @@ class _YaysEmitter:
     # -- collections, continued --------------------------------------------------------
 
     def value(
-        self, value: Tree, n: int, prefix: str, out: list[str], entry: Entry | None = None
+        self,
+        value: Tree,
+        n: int,
+        prefix: str,
+        out: list[str],
+        entry: Entry | None = None,
+        token: str | None = None,
+        keep_text: bool = False,
     ) -> None:
         """Write the value of a mapping entry after ``prefix`` (the key and ``:``);
-        ``n`` is the key's column."""
+        ``n`` is the key's column. ``token`` is the value as written, for an
+        unchanged entry that a setting re-indents."""
         null = self.null_spelling(entry, value)
-        if null is not None:
+        if token is not None:
+            out.append(f"{prefix} {token}")
+        elif null is not None:
             out.append(f"{prefix} {null}" if null else prefix)
         elif value is None or isinstance(value, str):
             head, lines = self.block_scalar_or_inline(value, n, n + self.map_indent)
@@ -371,10 +402,10 @@ class _YaysEmitter:
             out.extend(self.flow(value, f"{prefix} ", n))
         elif isinstance(value, dict):
             out.append(prefix)
-            self.mapping(value, n + self.map_indent, out)
+            self.mapping(value, n + self.map_indent, out, keep_text=keep_text)
         else:
             out.append(prefix)
-            self.sequence(value, n, out)
+            self.sequence(value, n, out, keep_text=keep_text)
 
     def item(
         self,
@@ -384,13 +415,17 @@ class _YaysEmitter:
         prefix: str,
         out: list[str],
         entry: Entry | None = None,
+        token: str | None = None,
+        keep_text: bool = False,
     ) -> None:
         """Write a sequence item after ``prefix`` (ending with its ``-`` at column
         ``dash``); the item starts at column ``col`` (API.md, "ruamel.yaml")."""
         pad = prefix + " " * (col - dash - 1)
         inline = pad if self.item_at_column else prefix + " "
         null = self.null_spelling(entry, value)
-        if null is not None:
+        if token is not None:
+            out.append(inline + token)
+        elif null is not None:
             out.append(inline + null if null else prefix)
         elif value is None or isinstance(value, str):
             head, lines = self.block_scalar_or_inline(value, dash, col)
@@ -402,58 +437,308 @@ class _YaysEmitter:
             # The '-' keeps its own comment: the collection goes below it.
             out.append(prefix)
             if isinstance(value, dict):
-                self.mapping(value, col, out)
+                self.mapping(value, col, out, keep_text=keep_text)
             else:
-                self.sequence(value, col, out)
+                self.sequence(value, col, out, keep_text=keep_text)
         elif isinstance(value, dict):
             # Compact collection on the line of the "-" (SPEC §7.3 rule 3).
-            self.mapping(value, col, out, pad)
+            self.mapping(value, col, out, pad, keep_text=keep_text)
         else:
-            self.sequence(value, col, out, pad)
+            self.sequence(value, col, out, pad, keep_text=keep_text)
 
-    def mapping(self, value: dict, col: int, out: list[str], first: str | None = None) -> None:
+    # -- writing back (round-trip mode) ------------------------------------------------
+
+    def raw(self, start: int, stop: int, out: list[str]) -> None:
+        assert self.doc is not None
+        out.extend(_Raw(line) for line in self.doc.raw[start:stop])
+
+    def raw_entry(
+        self, span: Span, out: list[str], col: int, lead: str | None, compact: bool
+    ) -> None:
+        """Write an unchanged entry's lines. In a compact collection, the key line's
+        text before ``col`` is the item's: ``lead`` there, or spaces."""
+        assert self.doc is not None
+        self.raw_before(span, out)
+        if compact or lead is not None:
+            line = self.doc.raw[span.key]
+            out.append(_Raw((lead if lead is not None else " " * col) + line[col:]))
+            self.raw(span.key + 1, span.stop, out)
+        else:
+            self.raw(span.key, span.stop, out)
+        if span.block_tail is not None:
+            self.after_block = (len(out), span.block_tail[0], span.block_tail[1])
+
+    def raw_before(self, span: Span, out: list[str]) -> None:
+        """Write the comment and blank lines before an entry as read, except right
+        after a block scalar, where they must not be read as part of it: no blank
+        lines after a keep scalar, and the first comment line left of its lines."""
+        assert self.doc is not None
+        guard = self.after_block if self.after_block and self.after_block[0] == len(out) else None
+        for line in self.doc.raw[span.start : span.key]:
+            if guard is None:
+                out.append(_Raw(line))
+                continue
+            text = line.rstrip("\r\n")
+            if not text.strip():
+                if not guard[2]:
+                    out.append(_Raw(line))
+                    guard = (len(out), guard[1], guard[2])
+                continue
+            column = len(text) - len(text.lstrip(" \t"))
+            out.append(
+                _Raw(" " * min(column, guard[1] - 1) + text.lstrip(" \t") + line[len(text) :])
+            )
+            guard = None
+
+    def fits(self, entry: Entry, value: Tree) -> bool:
+        """Whether the settings the program set leave an unchanged entry's lines as
+        they are (API.md, "Settings that win")."""
+        span, explicit = entry.source, self.explicit
+        assert span is not None and self.doc is not None
+        if isinstance(value, (dict, list)) and value and entry.value_style == "block":
+            # A block collection is judged entry by entry when a setting could
+            # change something inside it.
+            return not explicit & {
+                "indent",
+                "width",
+                "default_flow_style",
+                "default_style",
+                "sort_keys",
+            }
+        if "width" in explicit and entry.value_style in ("flow", ">"):
+            longest = max(len(line.rstrip("\r\n")) for line in self.doc.raw[span.key : span.stop])
+            if longest > self.width:
+                return False
+        if (
+            "default_flow_style" in explicit
+            and entry.value_style == "flow"
+            and isinstance(value, (dict, list))
+            and value
+        ):
+            if not self.wants_flow(value):
+                return False
+        if "default_style" in explicit and self.options.default_style is not None:
+            if entry.value_style not in (self.options.default_style, "", "flow", "block"):
+                return False
+            if (
+                entry.key_token is not None
+                and entry.key_token[:1] != self.options.default_style[:1]
+            ):
+                return False
+        return True
+
+    def wants_flow(self, value: dict | list) -> bool:
+        style = self.options.default_flow_style
+        if style is None:
+            items = value.values() if isinstance(value, dict) else value
+            return all(item is None or isinstance(item, str) for item in items)
+        return bool(style)
+
+    def below(self, value: Tree) -> Format | None:
+        """The format of a loaded block collection that can be written back entry by
+        entry, at its own place."""
+        found = self.formats.get(id(value))
+        if not found or not value or not isinstance(value, (dict, list)):
+            return None
+        fmt = found[0]
+        if fmt.column is None or fmt.dirty or fmt.flow:
+            return None
+        return fmt
+
+    def mapping(
+        self,
+        value: dict,
+        col: int,
+        out: list[str],
+        first: str | None = None,
+        raw_ok: bool = False,
+        compact: bool = False,
+        root: bool = False,
+        keep_text: bool = False,
+    ) -> None:
         """Write a block mapping with its keys at ``col``; ``first``, if given, is
-        the text before the first key on its line (``col`` characters)."""
-        pad = " " * col
+        the text before the first key on its line (``col`` characters). With
+        ``raw_ok``, it is a loaded mapping still where it was read: unchanged
+        entries are written back as they were (API.md, "Line for line")."""
         fmt, entries = self.formats.get(id(value), (None, {}))
-        if fmt is not None:
+        # ``keep_text``: an unchanged collection a setting re-indents keeps its
+        # entries' text (API.md, "Settings that win").
+        tokens = raw_ok or keep_text
+        if raw_ok and fmt is not None and fmt.column is not None:
+            if fmt.column != col and "indent" in self.explicit:
+                raw_ok = False  # re-indented: written by the settings, keeping tokens
+            else:
+                col = fmt.column
+        else:
+            raw_ok = False
+            tokens = keep_text
+        pad = " " * col
+        if fmt is not None and (fmt.start_dirty or not raw_ok):
             self.comment_lines(fmt.start, col, out)
         previous: int | None = None
         for index, (key, item) in enumerate(value.items()):
-            entry = entries.get(key)
+            entry, same, value_same, in_place = entries.get(key, (None, False, False, False))
+            lead = first if index == 0 and first is not None else None
+            if raw_ok and same and entry is not None and self.fits(entry, item):
+                self.raw_entry(entry.source, out, col, lead, compact)  # type: ignore[arg-type]
+                continue
+            below = self.below(item) if raw_ok and entry is not None else None
+            if (
+                below is not None
+                and entry is not None
+                and not entry.dirty
+                and entry.source is not None
+                and in_place
+            ):
+                # Partly changed: its key line as read, then its entries one by one.
+                self.raw_entry(
+                    Span(entry.source.start, entry.source.key, entry.source.key + 1),
+                    out,
+                    col,
+                    lead,
+                    compact,
+                )
+                if isinstance(item, dict):
+                    self.mapping(item, col + self.map_indent, out, raw_ok=True)
+                else:
+                    self.sequence(item, col, out, raw_ok=True)
+                continue
             if entry is not None:
                 self.comment_lines(entry.before, col, out)
-            lead = first if index == 0 and first is not None else pad
+            # As written, unless a setting governs the value itself (API.md).
+            keep = (
+                tokens
+                and value_same
+                and entry is not None
+                and (self.fits(entry, item) or entry.value_style == "block")
+            )
+            token = entry.value_token if keep else None
+            key_text = (
+                entry.key_token
+                if keep and entry is not None and entry.key_token
+                else self.key(key, False)
+            )
             start = len(out)
-            self.value(item, col, f"{lead}{self.key(key, False)}:", out, entry)
+            self.value(
+                item,
+                col,
+                f"{lead if lead is not None else pad}{key_text}:",
+                out,
+                entry,
+                token,
+                keep_text=keep,
+            )
             if entry is not None and entry.eol is not None:
                 previous = self.add_eol(out, start, entry.eol, col, previous)
-        if fmt is not None:
-            self.comment_lines(fmt.end, col, out)
+        if fmt is not None and not (root and raw_ok):  # the root's are in the tail
+            if raw_ok and fmt.end_lines and not fmt.start_dirty:
+                for ln in sorted(fmt.end_lines):
+                    self.raw(ln, ln + 1, out)
+            else:
+                self.comment_lines(fmt.end, col, out)
 
-    def sequence(self, value: list, base: int, out: list[str], first: str | None = None) -> None:
+    def sequence(
+        self,
+        value: list,
+        base: int,
+        out: list[str],
+        first: str | None = None,
+        raw_ok: bool = False,
+        compact: bool = False,
+        root: bool = False,
+        keep_text: bool = False,
+    ) -> None:
         """Write a block sequence counted from column ``base`` (its key's column, 0
         at the root, or the column of the item that holds it); ``first``, if given,
-        is the text before ``base`` on the first item's line."""
+        is the text before ``base`` on the first item's line. ``raw_ok`` as for
+        :meth:`mapping`."""
         dash = base + self.dash_offset
         col = max(base + self.seq_indent, dash + 2)
         fmt, entries = self.formats.get(id(value), (None, []))
-        if fmt is not None:
+        # ``keep_text``: an unchanged collection a setting re-indents keeps its
+        # entries' text (API.md, "Settings that win").
+        tokens = raw_ok or keep_text
+        if raw_ok and fmt is not None and fmt.column is not None:
+            if (fmt.column, fmt.item_column) != (dash, col) and "indent" in self.explicit:
+                raw_ok = False
+            else:
+                if first is not None and fmt.column != dash:
+                    first = first + " " * max(fmt.column - dash, 0)
+                base = dash = fmt.column
+                col = fmt.item_column if fmt.item_column is not None else dash + 2
+        else:
+            raw_ok = False
+            tokens = keep_text
+        if fmt is not None and (fmt.start_dirty or not raw_ok):
             self.comment_lines(fmt.start, dash, out)
         previous: int | None = None
         for index, item in enumerate(value):
-            entry = entries[index] if index < len(entries) else None
+            entry, same, value_same, in_place = (
+                entries[index] if index < len(entries) else (None, False, False, False)
+            )
+            lead = first if index == 0 and first is not None else None
+            if raw_ok and same and entry is not None and self.fits(entry, item):
+                self.raw_entry(entry.source, out, dash, lead, compact)  # type: ignore[arg-type]
+                continue
+            below = self.below(item) if raw_ok and entry is not None else None
+            if (
+                below is not None
+                and entry is not None
+                and not entry.dirty
+                and entry.source is not None
+                and in_place
+            ):
+                span = entry.source
+                if below.line == span.key:
+                    # A compact collection: the '-' and what precedes the first entry.
+                    assert self.doc is not None
+                    self.raw_before(span, out)
+                    line = self.doc.raw[span.key]
+                    head = (lead if lead is not None else " " * dash) + line[dash : below.column]
+                    if isinstance(item, dict):
+                        self.mapping(item, below.column, out, head, raw_ok=True, compact=True)
+                    else:
+                        self.sequence(item, below.column, out, head, raw_ok=True, compact=True)
+                else:
+                    self.raw_entry(
+                        Span(span.start, span.key, span.key + 1), out, dash, lead, compact
+                    )
+                    if isinstance(item, dict):
+                        self.mapping(item, col, out, raw_ok=True)
+                    else:
+                        self.sequence(item, col, out, raw_ok=True)
+                continue
             if entry is not None:
                 self.comment_lines(entry.before, dash, out)
-            lead = first if index == 0 and first is not None else " " * base
+            # As written, unless a setting governs the value itself (API.md).
+            keep = (
+                tokens
+                and value_same
+                and entry is not None
+                and (self.fits(entry, item) or entry.value_style == "block")
+            )
+            token = entry.value_token if keep else None
+            prefix = f"{lead if lead is not None else ' ' * base}{' ' * (dash - base)}-"
             start = len(out)
-            self.item(item, dash, col, f"{lead}{' ' * (dash - base)}-", out, entry)
+            self.item(item, dash, col, prefix, out, entry, token, keep_text=keep)
             if entry is not None and entry.eol is not None:
                 previous = self.add_eol(out, start, entry.eol, dash, previous)
-        if fmt is not None:
-            self.comment_lines(fmt.end, dash, out)
+        if fmt is not None and not (root and raw_ok):  # the root's are in the tail
+            if raw_ok and fmt.end_lines and not fmt.start_dirty:
+                for ln in sorted(fmt.end_lines):
+                    self.raw(ln, ln + 1, out)
+            else:
+                self.comment_lines(fmt.end, dash, out)
 
     def document(self, tree: Tree) -> str:
+        doc = self.doc
+        if doc is not None and isinstance(tree, (dict, list)):
+            found = self.formats.get(id(tree))
+            fmt = found[0] if found else None
+            if self.doc_same and not self.explicit:
+                return ("\ufeff" if doc.bom else "") + "".join(doc.raw)
+            if fmt is not None and fmt.column is not None and not fmt.dirty and tree:
+                return self.write_back(tree, doc, fmt)
         out: list[str] = []
         if self.options.explicit_start:
             out.append("---")
@@ -470,7 +755,55 @@ class _YaysEmitter:
             out.extend(lines)
         if self.options.explicit_end:
             out.append("...")
+        if doc is not None:
+            return self.join(out, doc)
         return "\n".join(out) + "\n"
+
+    def write_back(self, tree: dict | list, doc: Document, fmt: Format) -> str:
+        """A loaded root block collection: its head and tail lines as read, its
+        entries as :meth:`mapping` and :meth:`sequence` write them back."""
+        head = [_Raw(line) for line in doc.raw[: doc.head]]
+        tail = [_Raw(line) for line in doc.raw[doc.tail :]]
+        if fmt.start_dirty:
+            head = [line for line in head if is_marker(line.rstrip("\r\n"), "---")]
+        if "explicit_start" in self.explicit:
+            marked = [line for line in head if is_marker(line.rstrip("\r\n"), "---")]
+            if self.options.explicit_start and not marked:
+                head.insert(0, "---")  # type: ignore[arg-type]
+            elif not self.options.explicit_start:
+                head = [line for line in head if line not in marked]
+        if "explicit_end" in self.explicit:
+            marked = [line for line in tail if is_marker(line.rstrip("\r\n"), "...")]
+            if self.options.explicit_end and not marked:
+                tail.append("...")  # type: ignore[arg-type]
+            elif not self.options.explicit_end:
+                tail = [line for line in tail if line not in marked]
+        out: list[str] = list(head)
+        if isinstance(tree, dict):
+            self.mapping(tree, 0, out, raw_ok=True, root=True)
+        else:
+            self.sequence(tree, 0, out, raw_ok=True, root=True)
+        out.extend(tail)
+        return self.join(out, doc)
+
+    def join(self, out: list[str], doc: Document) -> str:
+        """The lines with their line breaks: a line written back keeps its own, a
+        new line gets the document's (API.md, "Line for line"); a set
+        ``line_break`` makes them all LF."""
+        lf = "line_break" in self.explicit
+        newline = "\n" if lf else doc.newline
+        parts: list[str] = []
+        for line in out:
+            if parts and not parts[-1].endswith("\n"):
+                parts[-1] += newline  # a line written back without a break, followed by more
+            if isinstance(line, _Raw):
+                text = str(line)
+                if lf and text.endswith("\r\n"):
+                    text = text[:-2] + "\n"
+                parts.append(text)
+            else:
+                parts.append(line + newline)
+        return ("\ufeff" if doc.bom else "") + "".join(parts)
 
 
 class _JsonEmitter:

@@ -11,7 +11,29 @@ from typing import Any
 
 from .scalarstring import ScalarString
 
-__all__ = ["CommentedMap", "CommentedSeq"]
+__all__ = ["CommentedMap", "CommentedSeq", "snapshot"]
+
+
+def snapshot(value: object, memo: dict[int, object] | None = None) -> object:
+    """A value's contents and types at every depth, to tell whether the program
+    changed it since it was loaded (API.md, "Line for line")."""
+    if memo is not None and isinstance(value, (dict, list, tuple)):
+        found = memo.get(id(value))
+        if found is not None:
+            return found
+    kind = type(value)
+    if isinstance(value, dict):
+        result: object = (
+            kind,
+            tuple((type(k), k, snapshot(v, memo)) for k, v in value.items()),
+        )
+    elif isinstance(value, (list, tuple)):
+        result = (kind, tuple(snapshot(v, memo) for v in value))
+    else:
+        result = (kind, value)
+    if memo is not None and isinstance(value, (dict, list, tuple)):
+        memo[id(value)] = result
+    return result
 
 
 @dataclass
@@ -36,11 +58,56 @@ class Eol:
 
 
 @dataclass
+class Span:
+    """Where an entry was in the document it was loaded from: raw lines
+    ``start`` (its comment and blank lines before it) to ``stop`` (exclusive),
+    with its key or '-' on line ``key``."""
+
+    start: int
+    key: int
+    stop: int
+    #: If its lines end with a block scalar's: the column of that scalar's lines,
+    #: and whether it keeps trailing breaks; comment lines written after it must
+    #: not be read as part of it.
+    block_tail: tuple[int, bool] | None = None
+
+
+@dataclass
 class Entry:
     before: list[Line] = field(default_factory=list)
     eol: Eol | None = None
     #: How a null value was written: ``null``, ``~``, ``Null``, ``NULL`` or "".
     null: str | None = None
+    #: Where it was read from, and a snapshot of its value as loaded (round trip).
+    source: Span | None = None
+    original: object = None
+    #: As written: the key, and a single-line scalar or flow value; the value's
+    #: style ("plain", "'", '"', "|", ">", "" or "flow" or "block").
+    key_token: str | None = None
+    value_token: str | None = None
+    value_style: str | None = None
+    #: A method changed its comments.
+    dirty: bool = False
+    #: The collection it held when loaded: a collection is written back only
+    #: where it was read (API.md, "Line for line").
+    loaded: object = field(default=None, repr=False, compare=False)
+
+
+@dataclass
+class Document:
+    """The document a root collection was loaded from, for writing back what the
+    program did not change (API.md, "Round-trip mode", "Line for line")."""
+
+    #: The raw lines, each with its own line break ("\r\n", "\n", or "" at the end).
+    raw: list[str]
+    bom: bool
+    #: The line break of new lines: the first line's.
+    newline: str
+    #: Raw lines before the first entry and from the end of the last.
+    head: int
+    tail: int
+    #: A snapshot of the whole data as loaded.
+    original: object = None
 
 
 @dataclass
@@ -51,6 +118,17 @@ class Format:
     start: list[Line] = field(default_factory=list)
     #: Comment lines after the last entry (the tail of the root).
     end: list[Line] = field(default_factory=list)
+    #: As read: the column of the entries (a sequence's '-'), a sequence's item
+    #: column, the line of the first entry, and the raw lines of ``end``.
+    column: int | None = None
+    item_column: int | None = None
+    line: int | None = None
+    end_lines: list[int] = field(default_factory=list)
+    #: ``fa`` changed the style, or a method the start comments.
+    dirty: bool = False
+    start_dirty: bool = False
+    #: On a root collection: the document it was loaded from.
+    document: Document | None = None
 
 
 class _FlowAttribute:
@@ -61,9 +139,11 @@ class _FlowAttribute:
 
     def set_flow_style(self) -> None:
         self._fmt.flow = True
+        self._fmt.dirty = True
 
     def set_block_style(self) -> None:
         self._fmt.flow = False
+        self._fmt.dirty = True
 
     def flow_style(self, default: bool | None = None) -> bool | None:
         return default if self._fmt.flow is None else self._fmt.flow
@@ -102,6 +182,7 @@ class _Commented:
 
     def yaml_add_eol_comment(self, comment: str, key: Any, column: int | None = None) -> None:
         entry = self._entry(key)
+        entry.dirty = True
         if comment == "":
             entry.eol = None
             return
@@ -114,6 +195,7 @@ class _Commented:
 
     def yaml_set_start_comment(self, comment: str, indent: int = 0) -> None:
         self.yays_format.start = _lines(comment, indent)
+        self.yays_format.start_dirty = True
 
     def yaml_set_comment_before_after_key(
         self,
@@ -129,7 +211,9 @@ class _Commented:
                 '(API.md, "Round-trip mode")'
             )
         if before is not None:
-            self._entry(key).before = _lines(before, indent)
+            entry = self._entry(key)
+            entry.before = _lines(before, indent)
+            entry.dirty = True
 
 
 class CommentedMap(_Commented, dict):  # type: ignore[type-arg]
@@ -201,7 +285,7 @@ class CommentedSeq(_Commented, list):  # type: ignore[type-arg]
         # After a change this class does not track (slice assignment, ``*=``),
         # item comments are dropped (API.md, "Round-trip mode").
         if len(self.yays_entries) != len(self):
-            self.yays_entries = [None] * len(self)
+            self._drop()
         return self.yays_entries
 
     def _entry(self, key: Any) -> Entry:
@@ -212,10 +296,15 @@ class CommentedSeq(_Commented, list):  # type: ignore[type-arg]
             entry = entries[index] = Entry()
         return entry
 
+    def _drop(self) -> None:
+        # Item comments dropped: the items are written by the settings (API.md).
+        self.yays_entries = [None] * len(self)
+        self.yays_format.dirty = True
+
     def __setitem__(self, key: Any, value: Any) -> None:
         if isinstance(key, slice):
             super().__setitem__(key, value)
-            self.yays_entries = [None] * len(self)
+            self._drop()
             return
         value = _keep_style(list.__getitem__(self, key), value)
         super().__setitem__(key, value)
@@ -224,7 +313,7 @@ class CommentedSeq(_Commented, list):  # type: ignore[type-arg]
         entries = self._sync()
         if isinstance(key, slice):
             super().__delitem__(key)
-            self.yays_entries = [None] * len(self)
+            self._drop()
             return
         index = range(len(self))[key]
         super().__delitem__(index)
