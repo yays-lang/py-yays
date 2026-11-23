@@ -286,18 +286,39 @@ comment about the next key away from it when the nested collection is deleted;
 py-yays differs from ruamel.yaml here on purpose. A comment's column, at the
 end of a line or on its own, is kept relative to its entry rather than
 absolute, so a re-indented document keeps its comments in place and aligned
-end-of-line comments stay aligned when a value changes length. Indentation
-itself is not kept: the object's settings decide it, as in ruamel.yaml, which
-keeps the output one layout instead of a mix. Comments inside flow collections
-and around a scalar root are dropped: they are rare, and keeping them would need
-a model of positions inside a line that edits break. Round-trip mode turns
+end-of-line comments stay aligned when a value changes length. These rules place
+the comments of changed and new entries; an unchanged entry is written as it was
+read (below). Comments inside a changed flow collection, and around a changed
+scalar root, are dropped: keeping them would need a model of positions inside a
+line that edits break. Round-trip mode turns
 `allow_unicode` on, as ruamel.yaml's does, so that an unedited file comes back
 unchanged (the owner, 2026-11-23); the other modes keep PyYAML's default.
-Alternatives rejected: keeping the original text and patching it (exact, but
-any change that moves lines needs the same attachment model, and it cannot
-re-indent); ruamel.yaml's token-level comment attribute (`ca`), which exposes
-an internal structure that has changed between its versions.
+Alternative rejected: ruamel.yaml's token-level comment attribute (`ca`), which
+exposes an internal structure that has changed between its versions.
 
+
+### Round-trip mode writes back what it did not change
+
+A round trip writes each entry the program did not change exactly as it was
+read, and writes only changed and new entries by the settings (API.md,
+"Round-trip mode"). The owner asked for round trips to be line-for-line
+identical (2026-11-23): a program that edits one value in a configuration file
+should change one line of it, so that the diff a person reviews is the change.
+That also keeps what the attachment model cannot: comments inside flow
+collections and around a scalar root, escapes, spacing, and CR LF line breaks
+and a byte order mark, which SPEC §12.4 rule 3 allows in yays mode for this.
+Settings the program sets on purpose (indentation, width, styles, markers) win
+over the document, and say so at INFO when they change lines the program did
+not touch (the owner: "settings win when set, log at info level when settings
+change the document"), so reformatting stays possible and is never silent.
+`quote_typed_strings` is on in round-trip mode (the owner), so a changed value
+such as `"3.10"` is not rewritten as the float `3.10`. The cost: the loader
+keeps the source lines and a copy of the loaded data, so round-trip loading takes
+more memory and time than a plain load, which is unchanged. This revises the
+earlier decision that indentation is not kept and that patching the original
+text was rejected: entries are the unit, so the attachment model still places
+the comments of changed entries, and re-indenting is still possible through the
+settings.
 ### Names
 
 Public names that contain the format's name are costly to change, so they are kept

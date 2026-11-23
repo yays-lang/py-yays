@@ -364,7 +364,7 @@ Attributes, read at each `load` or `dump`:
 | `preserve_quotes` | `None` | Round-trip mode: when true, quoted scalars load as `SingleQuotedScalarString` or `DoubleQuotedScalarString` and are written back in their quotes. |
 | `allow_duplicate_keys` | `False` | Only `False`: a mapping with a duplicate key is not YAYS (SPEC §3.2). |
 | `version` | `None` | Only `None`: YAYS has no `%YAML` directive (SPEC §6.3). |
-| `mode`, `quote_typed_strings`, `allow_surrogate_pairs`, `sort_keys` | `"yays"`, `False`, `True`, `False` | py-yays's own, as the `safe_dump` and `safe_load` keywords. |
+| `mode`, `quote_typed_strings`, `allow_surrogate_pairs`, `sort_keys` | `"yays"`, `False` (`True` for `typ="rt"`), `True`, `False` | py-yays's own, as the `safe_dump` and `safe_load` keywords. |
 
 A setting outside its allowed values raises `ValueError`, naming it: `load`
 checks `allow_duplicate_keys` and `version`; `dump` checks `version`,
@@ -414,9 +414,11 @@ a literal one's would. In json mode (`mode = "json"`) the layout is
 
 `YAML()` with `typ="rt"` (the default) keeps what a person wrote around the
 data, so a program can load a file, change a value and write it back without
-losing the comments (DESIGN.md, "Comments are kept by `YAML()` in round-trip
-mode"). In this mode `allow_unicode` defaults to `True`, as in ruamel.yaml, so
-non-ASCII text comes back as written.
+changing anything else: a document it does not change comes back line for line
+as it was read (DESIGN.md, "Round-trip mode writes back what it did not
+change"). In this mode `allow_unicode` and `quote_typed_strings` default to
+`True`, so non-ASCII text comes back as written and a new or changed string such
+as `"3.10"` keeps its quotes.
 
 **What `load` returns.** Mappings load as `yays.comments.CommentedMap` (a
 `dict` subclass) and sequences as `yays.comments.CommentedSeq` (a `list`
@@ -430,7 +432,10 @@ equal to what `safe_load` returns. ruamel.yaml's module names are kept, so
 `from yays.comments import CommentedMap`.
 
 **Where a comment goes.** An *entry* is a key and its value in a block mapping,
-or an item of a block sequence.
+or an item of a block sequence. A comment belongs to an entry, so that it stays
+with it through edits; an unchanged entry is written with its comments as they
+were (see "Line for line"), and these rules say where the comments of a changed
+entry are written.
 
 - *End-of-line comment*: a comment on the line where an entry starts (its key,
   or its `-`) belongs to that entry. A `-` with an end-of-line comment and a
@@ -458,11 +463,12 @@ or an item of a block sequence.
 - Blank lines after a literal or folded scalar count as blank lines before the
   next entry.
 
-Not kept, as in ruamel.yaml: a comment after a key or `-` whose scalar or flow
-value is on the next line, and the comment lines between them (the value is
-written on the key's line); comments inside a flow collection, and in the head
-or tail of a document whose root is a flow collection or a scalar; comments on
-the `---` and `...` lines.
+Not kept when the entry or the document is written by the settings, as in
+ruamel.yaml: a comment after a key or `-` whose scalar or flow value is on the
+next line, and the comment lines between them (the value is written on the
+key's line); comments inside a flow collection, and in the head or tail of a
+document whose root is a flow collection or a scalar; comments on the `---` and
+`...` lines.
 
 **Styles kept**: each collection's flow or block style; each block scalar's
 style (`|` or `>`), and for a folded scalar the places its lines were folded,
@@ -470,29 +476,46 @@ while its text is unchanged; each null's spelling (`null`, `~`, `Null`, `NULL`
 or empty); and with `preserve_quotes` each quoted scalar's and quoted key's
 quotes.
 
-**Byte for byte.** A document comes back unchanged when it has none of the
-following, which are rewritten:
+**Line for line.** An entry (a key and its value, or a sequence item) that the
+program has not changed is written exactly as it was read: its lines and the
+comment and blank lines before it, with their spacing, quotes, escapes, block
+scalar headers, flow collections and the comments inside them, line breaks
+(LF or CR LF) and trailing spaces. The text before the first entry (head
+comments, `---`) and after the last (tail comments, `...`) is kept too, and so
+are a leading byte order mark (SPEC §4.1, §12.4 rule 3) and a missing final
+line break. A document whose root is a scalar or a flow collection comes back
+whole while it is unchanged. So a document the program loads and dumps without
+changing anything comes back line for line, byte for byte.
 
-- indentation other than the object's layout (`indent()`; a comment line keeps
-  its column relative to its entry, never left of column 0);
-- spacing other than one space after `:`, after `-` (or the layout's), and
-  after `,` in a flow collection, and none inside its brackets;
-- a flow collection longer than `width` (it is wrapped), and a folded scalar
-  whose text changed (it is re-folded at `width`);
-- quotes without `preserve_quotes`, a quoted scalar that a plain one would
-  represent with `preserve_quotes` off, and escapes in double quotes that
-  stand for printable characters (`"\x41"` comes back as `A`);
-- a block scalar indentation indicator that is not needed, and a changed
-  folded scalar with a line that starts with a space (it is written literal);
-- whitespace before an end-of-line comment other than spaces (a tab is
-  written as spaces to the comment's column), and the spaces before a comment
-  that no longer fits after its value changed (it is written one space after
-  the value);
-- a byte order mark and CRLF line breaks (output is UTF-8 without a byte order
-  mark, with LF line breaks: SPEC §4);
-- the `---` and `...` markers (see `explicit_start` and `explicit_end`) and
-  trailing spaces;
-- anything listed above as not kept.
+An entry counts as changed when its key or value is no longer equal to what was
+loaded, or of a different type at any depth (a `str` where a
+`LiteralScalarString` was), when a method changed its comments, or when `fa`
+changed its collection's style. A collection with a changed entry is not itself
+rewritten: its unchanged entries keep their lines. A changed or new entry is
+written by the settings (`quote_typed_strings` and the others) and the rules
+above for its comments, at its collection's own indentation as read: a
+mapping's key column, a sequence's `-` column and item column. A new collection
+is indented by the settings. New lines take the line break of the document's
+first line.
+
+**Settings that win.** When the program sets `indent()` (or assigns `indent`,
+`map_indent`, `sequence_indent` or `sequence_dash_offset`), `width`,
+`default_flow_style`, `default_style`, `explicit_start` or `explicit_end`, the
+settings win over the document: every entry is written by them, as for a
+changed entry, and the comments by the rules above. If that changes the text of
+entries the program did not change, one INFO record on the `yays` logger names
+the settings that did, with `record.reformatted` the list of their names.
+`allow_unicode`, `quote_typed_strings` and `preserve_quotes` shape only changed
+and new entries. In json mode nothing is written back: the document is written
+as JSON (SPEC §12.6).
+
+What a changed entry, or a document under settings that win, does not keep:
+indentation other than the collection's (or the settings'), spacing other than
+one space after `:`, after `-` (or the layout's) and after `,` in a flow
+collection, a flow collection's line breaks (it is wrapped at `width`), quotes
+without `preserve_quotes`, escapes for printable characters, an unneeded block
+scalar indentation indicator, a tab before a comment (written as spaces), and
+anything listed above as not kept.
 
 **Changes to the data.** A new key or item is written with the object's
 settings and no comments. A deleted key or item takes its comments with it,
