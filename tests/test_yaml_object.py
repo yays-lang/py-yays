@@ -26,7 +26,13 @@ SAFE_LIKE = ["safe", "base", "unsafe", "full"]
 # value, py-yays as null (DESIGN.md).
 NESTED = {
     "name": "alpha",
-    "servers": ["web", {"host": "a", "roles": ["x", "y"]}, ["n1", "n2"], [], {}],
+    "servers": [
+        "web",
+        {"host": "a", "roles": ["x", "y"], "meta": {"zone": "z"}},
+        ["n1", "n2"],
+        [],
+        {},
+    ],
     "deep": {"inner": {"leaf": "v", "list": ["p", {"q": "r"}]}},
 }
 ROOT_SEQUENCE = ["a", {"b": "c", "d": ["e"]}, ["f", ["g"]]]
@@ -101,7 +107,9 @@ class TestConstructor:
         # API.md: a list that holds "rt" means "rt", as in ruamel.yaml.
         assert yays.YAML(typ=typ).default_flow_style is flow
 
-    @pytest.mark.parametrize("typ", ["string", "jinja2", "", [], ["safe", "nope"], ["nope"], 1])
+    @pytest.mark.parametrize(
+        "typ", ["string", "jinja2", "", [], ["safe", "nope"], ["rt", "nope"], ["nope"], 1]
+    )
     def test_other_typ_values_are_refused(self, typ):
         with pytest.raises(ValueError, match="typ"):
             yays.YAML(typ=typ)
@@ -347,6 +355,9 @@ class TestSettings:
             ("sequence_dash_offset", 10),
             ("mode", "xml"),
             ("width", "wide"),
+            ("default_style", "x"),
+            ("map_indent", True),
+            ("map_indent", 2.0),
         ],
     )
     def test_values_yays_cannot_honor_are_refused_at_dump(self, name, value):
@@ -400,6 +411,30 @@ class TestSettings:
         y.dump(NESTED, out)
         assert out.getvalue() == dump(NESTED)
 
+    def test_truth_values(self):
+        # API.md: allow_surrogate_pairs and preserve_quotes are read as true or false.
+        y = yays.YAML()
+        y.allow_surrogate_pairs = 0
+        with pytest.raises(yays.ScannerError):
+            y.load('"\\ud83d\\ude00"')
+        y.preserve_quotes = "x"
+        y.dump({"a": "b"}, io.StringIO())
+
+    @pytest.mark.parametrize(("layout", "indent"), [((3, 2, 2), 3), ((None, None, 0), None)])
+    def test_json_mode_uses_map_indent(self, layout, indent):
+        # API.md: json mode's indent is map_indent; the sequence settings are not used.
+        y = yays.YAML()
+        y.mode = "json"
+        y.indent(mapping=layout[0], sequence=layout[1], offset=layout[2])
+        out = io.StringIO()
+        y.dump(NESTED, out)
+        assert out.getvalue() == dump(NESTED, mode="json", indent=indent)
+        y.map_indent = None
+        y.indent = 4
+        out = io.StringIO()
+        y.dump(NESTED, out)
+        assert out.getvalue() == dump(NESTED, mode="json", indent=4)
+
     def test_preserve_quotes_has_no_effect_yet(self):
         y = yays.YAML()
         y.preserve_quotes = True
@@ -428,6 +463,14 @@ class TestIndent:
         y.dump(NESTED, out)
         assert out.getvalue() == ruamel_dump(NESTED, indent=(2, 4, 2))
 
+    def test_fallback_fills_only_what_is_none(self):
+        y = yays.YAML()
+        y.map_indent = 4
+        y.indent = 6
+        out = io.StringIO()
+        y.dump({"a": {"b": ["c"]}}, out)
+        assert out.getvalue() == "a:\n    b:\n    -     c\n"  # as ruamel.yaml 0.19
+
     def test_block_seq_indent_is_the_offset(self):
         y = yays.YAML()
         y.block_seq_indent = 2
@@ -446,7 +489,15 @@ class TestIndent:
         assert ours(ROOT_SEQUENCE, indent=(2, 2, 2)) == (
             "  - a\n  - b: c\n    d:\n      - e\n  -   - f\n      -   - g\n"
         )
-        assert ours({"k": ["v", {"m": "n"}]}, indent=(1, 1, 0)) == "k:\n- v\n- m: n\n"
+        assert ours({"k": ["v", {"m": "n", "o": {"p": "q"}}]}, indent=(1, 1, 0)) == (
+            "k:\n- v\n- m: n\n  o:\n   p: q\n"
+        )
+        assert ours(ROOT_SEQUENCE, indent=(2, 4, 3)) == (
+            "   - a\n   - b: c\n     d:\n        - e\n   -    - f\n        -    - g\n"
+        )
+        assert ours(ROOT_SEQUENCE, indent=(3, 1, 0)) == (
+            "- a\n- b: c\n  d:\n  - e\n- - f\n  - - g\n"
+        )
         # The rest of the item counts from the item column (API.md), unlike
         # ruamel.yaml's invalid output.
         data = {"a": [{"k": "v", "m": "n"}, "t\nu\n"]}
@@ -456,6 +507,33 @@ class TestIndent:
     def test_block_scalars_as_ruamel(self, layout):
         data = {"a": ["x\ny\n", {"k": "v\nw\n"}], "b": {"c": "d\ne\n"}, "t": "top\n"}
         assert ours(data, indent=layout) == ruamel_dump(literal(data), indent=layout)
+
+    @pytest.mark.parametrize("layout", [(2, 4, 2), (4, 4, 0), (3, 6, 2)])
+    def test_safe_layout_as_ruamel(self, layout):
+        data = {"a": ["x", "y"], "b": [{"c": "d"}, ["e"]], "f": {"g": ["h"]}}
+        assert ours(data, typ="safe", indent=layout) == ruamel_dump(data, typ="safe", indent=layout)
+
+    def test_wrapped_flow_under_a_layout(self):
+        # API.md: continuation lines map_indent past the key or '-' before the collection.
+        words = [f"w{i:02d}" for i in range(8)]
+        y = yays.YAML(typ="safe")
+        y.width = 20
+        y.indent(mapping=4, sequence=4, offset=2)
+        out = io.StringIO()
+        y.dump({"k": words, "s": [words]}, out)
+        assert out.getvalue() == (
+            "k: [w00, w01, w02, w03,\n"
+            "    w04, w05, w06, w07]\n"
+            "s:\n"
+            "  - [w00, w01, w02, w03,\n"
+            "      w04, w05, w06, w07]\n"
+        )
+
+    @pytest.mark.parametrize("layout", LAYOUTS + CLAMPED)
+    def test_folded_under_a_layout_loads_back(self, layout):
+        data = {"a": ["one two three four five six\n", {"k": "seven eight nine ten\n"}]}
+        text = ours(data, indent=layout, default_style=">", width=12)
+        assert ">" in text and load(text) == data
 
     @pytest.mark.parametrize("n", range(2, 10))
     def test_same_number_everywhere_as_ruamel(self, n):
@@ -468,14 +546,15 @@ class TestIndent:
         assert dump(data, indent=4) == "- x\n-   - y\n"
         assert ours(data, indent=(4, 4, 0)) == "-   x\n-   -   y\n"
 
+    @pytest.mark.parametrize("typ", [None, "safe"])
     @pytest.mark.parametrize("layout", LAYOUTS + CLAMPED)
-    def test_output_loads_back(self, layout):
+    def test_output_loads_back(self, layout, typ):
         # SPEC §12: whatever the layout, the output is YAYS with the same data.
         rng = random.Random(layout[0] * 100 + layout[1] * 10 + layout[2])
         for _ in range(40):
             data = random_data(rng)
             try:
-                text = ours(data, indent=layout)
+                text = ours(data, typ=typ, indent=layout, width=20)
             except yays.RepresenterError as error:
                 # A random key may exceed the key limit (SPEC §12.4 rule 6).
                 assert "keys are limited" in str(error)
