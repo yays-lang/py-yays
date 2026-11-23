@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import io
 import random
+import time
 
 import pytest
 
@@ -472,6 +473,63 @@ class TestMethods:
 
 class TestDumping:
     """API.md, "Round-trip mode", "Dumping"."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "- |\n  x\n-\n    # c\n  - y\n",
+            "k: |+\n  x\n\nb: 1\n\nc: 2\n",
+            "a: |\n  x\n    # deep\nb: 2\n",
+        ],
+    )
+    def test_comments_after_a_block_scalar_stay_comments(self, text):
+        # API.md, "Dumping": never read back as part of the block scalar.
+        y = rt()
+        data = y.load(text)
+        out = text_of(y, data)
+        assert load(out) == load(text), out
+        if "b" in data and "c" in data:
+            del data["b"]
+            out = text_of(y, data)
+            assert load(out) == {"k": "x\n\n", "c": "2"}, out
+
+    def test_method_comment_after_a_block_scalar(self):
+        y = rt()
+        data = y.load("a: |\n  x\nb: 1\n")
+        data.yaml_set_comment_before_after_key("b", before="hey", indent=4)
+        out = text_of(y, data)
+        assert load(out) == {"a": "x\n", "b": "1"}, out
+
+    def test_dash_with_a_comment_keeps_its_collection_below(self):
+        text = "-  # c1\n  k: v  # c2\n"
+        first = again(text)
+        assert first == text
+        assert again(first) == first
+
+    def test_eol_comment_with_a_line_break_is_refused(self):
+        data = rt().load("a: 1\n")
+        with pytest.raises(ValueError):
+            data.yaml_add_eol_comment("#c\n- evil: 1", "a")
+
+    def test_blank_line_inside_a_method_comment(self):
+        y = rt()
+        data = y.load("a: 1\nb: 2\n")
+        data.yaml_set_comment_before_after_key("b", before="x\n\ny")
+        assert text_of(y, data) == "a: 1\n# x\n\n# y\nb: 2\n"
+
+    def test_load_time_grows_linearly(self):
+        # Finding and attaching comments must not be quadratic (code review F4).
+        def doc(n):
+            return "".join(f"# c{i}\nk{i}: [a, b]   # e{i}\n" for i in range(n))
+
+        def timed(n):
+            text = doc(n)
+            start = time.perf_counter()
+            rt().load(text)
+            return time.perf_counter() - start
+
+        timed(500)
+        assert timed(8000) < 8 * timed(2000) + 0.5
 
     def test_safe_dump_refuses_the_commented_types(self):
         data = rt().load("a: b\n")
