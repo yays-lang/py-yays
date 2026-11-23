@@ -251,3 +251,16 @@ ruamel.yaml's does (DESIGN.md); the other `typ` values and the PyYAML-style
 functions drop comments. `version`, `allow_duplicate_keys=True`, custom
 representers and constructors, and `register_class` are refused (API.md,
 "ruamel.yaml").
+
+Comments survive a load and dump in round-trip mode, the default:
+
+```python
+>>> y = YAML()
+>>> doc = y.load("# servers\nport: 8080   # local only\nhost: example\n")
+>>> doc["port"] = "9090"
+>>> y.dump(doc, sys.stdout)
+# servers
+port: 9090   # local only
+host: example
+
+```

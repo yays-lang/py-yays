@@ -326,9 +326,9 @@ ruamel.yaml-style `YAML()` uses PyYAML's defaults, except flow style for
 - **pure**: accepted and ignored; py-yays is pure Python.
 - **output**, **plug_ins**: only `None`; anything else raises `ValueError`.
 
-`typ="rt"` will keep comments and styles (DESIGN.md, "Comments are kept by
-`YAML()` in round-trip mode"); until that lands, it loads plain `dict` and
-`list` values, as the other `typ` values do.
+`typ="rt"` keeps comments and styles through a load and dump (see [Round-trip
+mode](#round-trip-mode)); the other `typ` values load plain `dict`, `list` and
+`str` values.
 
 ### Methods
 
@@ -360,7 +360,7 @@ Attributes, read at each `load` or `dump`:
 | `map_indent` | `None` (2) | The indentation of a mapping's keys under their parent key. |
 | `sequence_indent` | `None` (2) | The column where a sequence item starts, counted from its parent key's column, from 0 at the root, or from the column of the item that holds the sequence. |
 | `sequence_dash_offset` | `0` | The column of a sequence item's `-`, counted the same way. `block_seq_indent` is the same attribute under its older name. |
-| `preserve_quotes` | `None` | Read by round-trip mode once it lands; no effect until then. |
+| `preserve_quotes` | `None` | Round-trip mode: when true, quoted scalars load as `SingleQuotedScalarString` or `DoubleQuotedScalarString` and are written back in their quotes. |
 | `allow_duplicate_keys` | `False` | Only `False`: a mapping with a duplicate key is not YAYS (SPEC §3.2). |
 | `version` | `None` | Only `None`: YAYS has no `%YAML` directive (SPEC §6.3). |
 | `mode`, `quote_typed_strings`, `allow_surrogate_pairs`, `sort_keys` | `"yays"`, `False`, `True`, `False` | py-yays's own, as the `safe_dump` and `safe_load` keywords. |
@@ -408,6 +408,74 @@ level of flow nesting past the column of the key or `-` before it (DESIGN.md,
 a literal one's would. In json mode (`mode = "json"`) the layout is
 `json.dumps`'s: `map_indent`, or the number assigned to `indent`, is its indent
 (one line while both are `None`), and the sequence settings are not used.
+
+### Round-trip mode
+
+`YAML()` with `typ="rt"` (the default) keeps what a person wrote around the
+data, so a program can load a file, change a value and write it back without
+losing the comments (DESIGN.md, "Comments are kept by `YAML()` in round-trip
+mode").
+
+**What `load` returns.** Mappings load as `yays.comments.CommentedMap` (a
+`dict` subclass) and sequences as `yays.comments.CommentedSeq` (a `list`
+subclass), in document order. Literal and folded block scalars load as
+`yays.scalarstring.LiteralScalarString` and `FoldedScalarString` (`str`
+subclasses); with `preserve_quotes` true, single- and double-quoted scalars load
+as `SingleQuotedScalarString` and `DoubleQuotedScalarString`. Other scalars
+load as `str`, and null as `None`, as everywhere. The values compare equal to
+what `safe_load` returns. ruamel.yaml's module names are kept, so
+`from ruamel.yaml.comments import CommentedMap` becomes
+`from yays.comments import CommentedMap`.
+
+**What is kept**, attached to the mapping entry or sequence item it belongs to:
+
+- the comment at the end of an entry's line (`port: 8080   # local`), with the
+  spaces before its `#`; for an entry whose value is a block collection or a
+  block scalar, the comment after the `key:`, `-` or block scalar header;
+- the comment lines and blank lines just before an entry, with each comment's
+  column relative to the entry's;
+- the comment lines and blank lines after the last entry of the document, kept
+  on the root collection;
+- each collection's flow or block style, each block scalar's style (`|` or `>`),
+  each null's spelling (`null`, `~`, `Null`, `NULL` or empty), and with
+  `preserve_quotes` each quoted scalar's and quoted key's quotes.
+
+**What is not kept**: the indentation (each line is written at the layout of
+the object's settings, a comment line at its relative column, never left of
+column 0), the spacing around `:` and inside flow collections, trailing spaces,
+the `---` and `...` markers (use `explicit_start` and `explicit_end`), comments
+on those marker lines, comments inside a flow collection, and every comment of
+a document whose root is a scalar. A document already in the object's layout,
+with none of these, is written back byte for byte.
+
+**Changes to the data.** A new key or item is written with the object's
+settings and no comments. A deleted key or item takes its comments with it. A
+value replaced under the same key keeps the entry's comments, and its style if
+the new value can be written that way. `CommentedSeq`'s `insert`, `append`,
+`extend`, `pop`, `remove` and `del` of one index keep each remaining item's
+comments with it; other changes to a sequence's order (`sort`, `reverse`, slice
+assignment) drop that sequence's item comments. `copy.deepcopy` keeps
+comments and styles; `dict(...)` and `list(...)` copies do not.
+
+**Changing comments and styles.** As in ruamel.yaml:
+
+| Method | py-yays |
+|--------|---------|
+| `cm.yaml_add_eol_comment(comment, key, column=None)` | Sets the end-of-line comment of entry `key` (a key of a `CommentedMap`, an index of a `CommentedSeq`); `comment` gets a leading `# ` if it has no `#`; `column`, if given, is the column of the `#`, else it follows one space after the value. |
+| `cm.yaml_set_start_comment(comment, indent=0)` | Sets the comment lines before the first entry: one line per line of `comment`, at `indent` columns past the entry. |
+| `cm.yaml_set_comment_before_after_key(key, before=None, indent=0)` | Sets the comment lines before entry `key`. ruamel.yaml's `after` argument raises `NotImplementedError`. |
+| `cm.fa.set_flow_style()`, `cm.fa.set_block_style()`, `cm.fa.flow_style()` | Set the collection's style, or return `True`, `False` or `None` (not set: the object's `default_flow_style` decides). |
+
+ruamel.yaml's comment attribute `ca`, anchors and tags (`yaml_set_anchor`,
+`yaml_set_ctag`) and line-and-column data (`lc`) are not provided.
+
+**Dumping.** `YAML().dump`, whatever its `typ`, writes these types with their
+comments and styles; the PyYAML-style functions refuse them with
+`RepresenterError`, as they refuse every subclass (DESIGN.md). A plain `dict`
+or `list` inside a commented collection is written by the object's settings.
+Output is always YAYS (SPEC §12): a comment is written only where YAYS allows one
+(SPEC §5), and a scalar style or quote style that cannot represent a changed
+value is replaced by one that can.
 
 ## Module attributes
 
