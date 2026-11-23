@@ -351,7 +351,7 @@ Attributes, read at each `load` or `dump`:
 | Attribute | Default | py-yays |
 |-----------|---------|---------|
 | `default_flow_style` | `False`; `None` for `typ="safe"` and the values that behave as it | As the `safe_dump` keyword. `None` writes collections that hold only scalars in flow style (`a: [1, 2]`), as ruamel.yaml's `typ="safe"` does. |
-| `width` | `None` (80) | As the `safe_dump` keyword. |
+| `width` | `None` (80) | As the `safe_dump` keyword; `YAML()` refuses a value that is not `None`, an `int` or a `float` (a `bool` included), where `safe_dump` passes it through. |
 | `allow_unicode` | `False` (ruamel.yaml: `True`) | As the `safe_dump` keyword. |
 | `explicit_start`, `explicit_end` | `None` | As the `safe_dump` keywords. |
 | `default_style` | `None` | As the `safe_dump` keyword. |
@@ -365,11 +365,14 @@ Attributes, read at each `load` or `dump`:
 | `version` | `None` | Only `None`: YAYS has no `%YAML` directive (SPEC §6.3). |
 | `mode`, `quote_typed_strings`, `allow_surrogate_pairs`, `sort_keys` | `"yays"`, `False`, `True`, `False` | py-yays's own, as the `safe_dump` and `safe_load` keywords. |
 
-A setting outside these values raises `ValueError`, naming it: `load` checks
-`allow_duplicate_keys` and `version`; `dump` checks every setting in the table
-except `allow_duplicate_keys`, `allow_surrogate_pairs` and `preserve_quotes`.
-`allow_surrogate_pairs` and `preserve_quotes` are read as true or false and
-take any value. ruamel.yaml's other
+A setting outside its allowed values raises `ValueError`, naming it: `load`
+checks `allow_duplicate_keys` and `version`; `dump` checks `version`,
+`encoding`, `line_break`, `default_style`, `mode`, `width`, `map_indent`,
+`sequence_indent`, `sequence_dash_offset` and a number assigned to `indent`.
+The other settings (`default_flow_style`, `allow_unicode`, `explicit_start`,
+`explicit_end`, `sort_keys`, `quote_typed_strings`, `allow_surrogate_pairs`,
+`preserve_quotes`) are read as true or false, as `safe_dump` and `safe_load`
+read their keywords, and take any value. ruamel.yaml's other
 settings (`canonical`, `top_level_colon_align`, `prefix_colon`,
 `compact_seq_seq`, `compact_seq_map`, ...) are not read; setting one has no
 effect on the output. As in ruamel.yaml, a misspelled attribute (`yaml.widht`)
