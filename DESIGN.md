@@ -5,9 +5,9 @@ specification requires implementations to document. The specification
 (`SPEC.md` in the `yays-spec` repository) is normative.
 
 **Status: in development.** Phase 1 is implemented on `develop`. Decisions are
-recorded here as they are made; those marked proposed are implemented but not yet
-confirmed. Open ones are tracked in `yays-project/py-yays/TODO.md`. The other
-documents are listed in the [README](README.md#documentation).
+recorded here as they are made. Open ones are tracked in
+`yays-project/py-yays/TODO.md`. The other documents are listed in the
+[README](README.md#documentation).
 
 ## Goals
 
@@ -31,8 +31,8 @@ SPEC §11.3 asks for one warning per call through the host's warning mechanism,
 plus a detail record per cast. In Python these are the `warnings` and `logging`
 modules: callers already know how to filter, escalate and collect both, with no
 py-yays-specific setup. A dedicated `UserWarning` subclass, `CastWarning`, lets
-callers act on casts alone. Surrogate pairs get their own subclass (proposed
-`SurrogatePairWarning`), so either can be handled without the other (SPEC §11.5).
+callers act on casts alone. Surrogate pairs get their own subclass,
+`SurrogatePairWarning`, so either can be handled without the other (SPEC §11.5).
 Log records are at INFO, so they stay quiet unless asked for.
 
 The warning is issued at the first cast. A caller who turns it into an error
@@ -53,14 +53,18 @@ it is a subclass of `int` (SPEC §12.1 rule 6).
 `float`, which is what SPEC §12.2.1 rule 3 recommends, and it is what Python users
 already see.
 
-### One way to load and dump (proposed)
+### One way to load and dump
 
 Every Loader class and every load function behaves the same, and so does every
 Dumper class. PyYAML's safe, full and unsafe loaders differ in which tags they
 construct, and YAYS documents have no tags, so the distinction has nothing to act
-on. Keeping all the names lets existing code run unchanged.
+on. Keeping all the names lets existing code run unchanged: `full_load` and
+`unsafe_load` are `safe_load`, and the `C*` classes are aliases, since py-yays has
+no C extension. A keyword value YAYS cannot honor (`canonical=True`,
+`version=(1, 1)`) raises `ValueError` rather than being ignored. Decided
+2026-11-22.
 
-### A dedicated parser (proposed)
+### A dedicated parser
 
 py-yays parses YAYS directly, rather than adapting PyYAML's token and event
 pipeline. YAYS's grammar is small enough for an auditable recursive-descent
@@ -134,14 +138,48 @@ closer to ruamel.yaml's turn on `quote_typed_strings`, which quotes
 typed-looking strings (`'8080'`) as ruamel.yaml does, so other YAML 1.2 tools
 read them as strings too.
 
+### More than one document is not implemented
+
+A YAYS stream holds exactly one document (SPEC §6.1). `dump_all` and
+`safe_dump_all` with more than one document will raise `NotImplementedError`,
+since a multi-document stream is a feature YAYS does not have rather than a bad
+argument; an empty list stays a `ValueError`, since YAYS has no empty documents
+(SPEC §6.5). Decided 2026-11-22; until the change lands, both raise `ValueError`.
+
+### No extension hooks, and `compose` as the only low-level API
+
+`add_constructor`, `add_representer` and their `multi` forms are not supported.
+Constructors work through tags, which YAYS does not have, and a representer for
+another type would let the dumper write something other than the accepted types
+(see "Only JSON-shaped types are dumped"); callers convert such values before
+dumping. They will raise `NotImplementedError`, like `add_implicit_resolver`;
+today they are not defined.
+
+Of PyYAML's low-level API only `compose` (and `compose_all`) will be offered, in
+Phase 2, returning the node tree the parser already builds. `scan`, `parse`,
+`emit` and `serialize` are not: the parser produces no tokens or events (see "A
+dedicated parser"), and emulating them would mean a second parser design.
+Decided 2026-11-22.
+
+### Comments can be kept through a load and dump (Phase 2)
+
+Comments are not part of the data, and SPEC §12.4 rule 8 lets an implementation
+offer a way to keep them. py-yays will offer one that keeps comments and key
+order through a load and dump, as ruamel.yaml's round-trip mode does. Which API
+offers it (the `YAML()` object, a keyword, or both) is not decided yet. Decided
+2026-11-22.
+
 ### Names
 
 Public names that contain the format's name are costly to change, so they are kept
 to the few that need it: the import package (`yays`, decided), the distribution
-(`yays`, **Proposed**) and the logger (`yays`, **Proposed**). The project and its
+(`yays`, decided) and the logger (`yays`, decided). The project and its
 repository are named py-yays; the import package drops the prefix, the way PyYAML
 imports as `yaml`. Other public names avoid the format's name (`CastWarning`, not
-`YaysCastWarning`).
+`YaysCastWarning`). The warning `SurrogatePairWarning`, the keywords
+`allow_surrogate_pairs`, `mode` and `quote_typed_strings`, and the log record
+attributes `record.cast` and `record.surrogate_pair` (API.md, "Logging") were
+confirmed as named on 2026-11-22.
 
 ## Implementation-defined behavior
 
@@ -152,7 +190,7 @@ The spec leaves these to each implementation and requires them to be documented.
 | Float text | §12.2.1 | `repr()`: the shortest text that converts back to exactly the same binary64 `float`. Meets rule 3. |
 | Subclasses of accepted types (`OrderedDict`, `IntEnum`, ...) | §12.1 rule 5 | Refused with `RepresenterError`: only the exact types are accepted, as in PyYAML's `safe_dump`. |
 | Limits (document size, nesting depth, scalar length, ...) | §13.4 | Collections may be nested at most 127 levels deep, on load and on dump. Dumping an `int` with more digits than `sys.get_int_max_str_digits()` allows (4300 by default) raises `RepresenterError`. Nothing else is limited, beyond available memory. |
-| Keeping comments | §12.4 rule 8 | Comments are discarded on load and never written. Whether a ruamel.yaml-style API keeps them is not decided yet. |
-| json-mode layout | §12.6 rule 7 | As `json.dumps`: one line with `, ` and `: ` separators when `indent` is `None` (the default), otherwise one entry per line indented by `indent` spaces. Proposed. |
+| Keeping comments | §12.4 rule 8 | Comments are discarded on load and never written. A way to keep them is planned (see "Comments can be kept through a load and dump"). |
+| json-mode layout | §12.6 rule 7 | As `json.dumps`: one line with `, ` and `: ` separators when `indent` is `None` (the default), otherwise one entry per line indented by `indent` spaces. |
 | Reports for a document that is then rejected | §11.3 (see IMPLEMENTING.md, "Reporting") | Casts and pairs are reported as they are found, so some may be reported before the error. |
 | Open spec questions | Appendix B | py-yays follows the provisional answers until they are decided: keys equal under the core schema are distinct (Q9), and the dumper quotes null-like keys and, with `quote_typed_strings=True`, typed-looking keys; raw C1 controls and U+FEFF in quoted scalars are rejected (Q10); `\U` escapes above U+10FFFF are errors (Q11); a leading byte order mark does not count towards columns (Q12); tabs before a flow node on the line after its key or `-` are rejected (Q14). |

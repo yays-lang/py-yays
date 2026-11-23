@@ -4,7 +4,7 @@ A guide to loading and dumping YAYS with py-yays, and to moving existing PyYAML
 code over. [API.md](API.md) is the full reference.
 
 **Status: in development.** These examples run against the Phase 1 code on
-`develop` (the test suite checks them). Names marked **Proposed** in API.md may
+`develop` (the test suite checks them). Items marked **Proposed** in API.md may
 still change, and warning and error messages are not part of the API.
 
 **Import name.** The import package is `yays`. The examples call it `yaml`,
@@ -135,8 +135,7 @@ records). Loading this output gives `{'debug': 'false', 'name': None, 'port':
 '8080', 'ratio': '0.5'}`: the original types are not stored in the document.
 `None` stays `None`.
 
-To make other YAML tools read such values as strings, quote them (the keyword
-name is **Proposed**):
+To make other YAML tools read such values as strings, quote them:
 
 ```python
 >>> print(yaml.safe_dump({"port": 8080, "version": "1.10"}, quote_typed_strings=True), end="")
@@ -164,7 +163,7 @@ Keys can be `str`, `int`, `float` or `bool`. Two keys that become the same strin
 ### JSON output
 
 The json mode writes a document that any JSON parser reads, and that is still
-YAYS (the keyword is **Proposed**):
+YAYS:
 
 ```python
 >>> print(yaml.safe_dump({"name": None, "port": 8080}, mode="json"), end="")
@@ -184,8 +183,7 @@ characters, a few raw control characters, ...) are listed in SPEC §2.3.
 Python's `json.dumps` writes characters such as emoji as surrogate pairs
 (`"\ud83d\ude00"`) unless given `ensure_ascii=False`. py-yays combines a pair into
 the character it stands for and issues a `SurrogatePairWarning`, because other
-YAML tools disagree about these escapes. To refuse them instead (the keyword name
-is **Proposed**):
+YAML tools disagree about these escapes. To refuse them instead:
 
 ```python
 yaml.safe_load(text, allow_surrogate_pairs=False)
@@ -220,7 +218,7 @@ The differences in one place:
 | Key order on dump | sorted (`sort_keys=True`) | input order (`sort_keys=False`) |
 | Multi-line strings on dump | double-quoted with `\n` | literal block scalar (`\|`) |
 | A root scalar on dump | followed by `...` | no document end marker |
-| `add_constructor`, `add_representer`, `YAMLObject` | supported | not supported, or not yet decided (API.md) |
+| `add_constructor`, `add_representer`, `YAMLObject` | supported | not supported (API.md) |
 
 ## Migrating from ruamel.yaml
 
@@ -228,5 +226,5 @@ Planned for Phase 2: the common `YAML()` object, `yaml.load(stream)` and
 `yaml.dump(data, stream)`. Output follows PyYAML's defaults rather than
 ruamel.yaml's: non-ASCII characters are escaped unless `allow_unicode` is set, and
 strings such as `8080` are written plain. Pass `quote_typed_strings=True` to quote
-them as ruamel.yaml does. Whether comments survive a load and dump is not decided
-yet.
+them as ruamel.yaml does. Comments do not survive a load and dump yet; a way to
+keep them, with key order, is planned (DESIGN.md).

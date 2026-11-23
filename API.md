@@ -6,8 +6,7 @@ guide, see [USAGE.md](USAGE.md); for the internals, [ARCHITECTURE.md](ARCHITECTU
 
 **Status: in development.** Phase 1 is implemented on `develop`; there is no
 release yet. Items marked **Proposed** are implemented as described but may still
-change, and **Undecided** items are open. Both are tracked in
-`yays-project/py-yays/TODO.md`.
+change; they are tracked in `yays-project/py-yays/TODO.md`.
 
 **Import name.** The import package is `yays`. This document writes it as
 `yaml`, which is how code switching from PyYAML would import it
@@ -19,12 +18,12 @@ change, and **Undecided** items are open. Both are tracked in
 |--------|--------|
 | `safe_load`, `load`, `full_load`, `unsafe_load` and their `*_all` forms | Supported. All load YAYS the same way. |
 | `safe_dump`, `dump` and their `*_all` forms | Supported, with the keyword differences below. |
-| Loader and Dumper classes, including the `C*` names | Supported (**Proposed**: all variants behave the same). |
+| Loader and Dumper classes, including the `C*` names | Supported. All variants behave the same. |
 | Exception classes | Same names and hierarchy. |
 | `add_implicit_resolver`, `add_path_resolver` | Not supported. |
-| `add_constructor`, `add_representer` and their `multi` forms | **Undecided** (Phase 2). |
+| `add_constructor`, `add_representer` and their `multi` forms | Not supported (not defined yet; see below). |
 | `YAMLObject` | Not supported. |
-| `scan`, `parse`, `compose`, `emit`, `serialize` | **Undecided** (Phase 2). |
+| `scan`, `parse`, `compose`, `emit`, `serialize` | Not supported; `compose` and `compose_all` are planned (Phase 2). |
 | — | New: `CastWarning`, `SurrogatePairWarning`, the `allow_surrogate_pairs`, `mode` and `quote_typed_strings` keywords. |
 
 ## Loading
@@ -35,7 +34,7 @@ Parses one YAYS document and returns it as Python data.
 
 - **stream**: a `str`, `bytes` (UTF-8, with or without a byte order mark), or a
   file object opened in text or binary mode.
-- **allow_surrogate_pairs** (**Proposed** name): if `False`, a `\u` surrogate
+- **allow_surrogate_pairs**: if `False`, a `\u` surrogate
   pair in a double-quoted scalar is an error instead of a reported character
   (SPEC §11.5).
 - **Returns** `dict` (keys in document order), `list`, `str` or `None`, nested.
@@ -50,12 +49,12 @@ Parses one YAYS document and returns it as Python data.
 ### `load(stream, Loader, *, allow_surrogate_pairs=True)`
 
 As `safe_load`. `Loader` is required, as in PyYAML 6. Every Loader class loads
-YAYS the same way (**Proposed**), because a YAYS document has nothing unsafe to
+YAYS the same way, because a YAYS document has nothing unsafe to
 construct.
 
 ### `full_load(stream)`, `unsafe_load(stream)`
 
-The same as `safe_load` (**Proposed**). They exist so existing code keeps working.
+The same as `safe_load`. They exist so existing code keeps working.
 
 ### `safe_load_all`, `load_all`, `full_load_all`, `unsafe_load_all`
 
@@ -71,17 +70,19 @@ Writes `data` as one YAYS document.
 - **Returns** a `str` if `stream` is `None` and no `encoding` is given, `bytes` if
   `encoding` is given, or `None` after writing to `stream`.
 - **Raises** `RepresenterError` for input that cannot be written (see below), and
-  `ValueError` (**Proposed**) for keyword values YAYS cannot honor.
+  `ValueError` for keyword values YAYS cannot honor.
 - **Warns** `CastWarning` once if any value or key was cast, and logs each cast.
 
 ### `dump(data, stream=None, Dumper=Dumper, **kwds)`
 
-As `safe_dump`. Every Dumper class writes YAYS the same way (**Proposed**).
+As `safe_dump`. Every Dumper class writes YAYS the same way.
 
 ### `safe_dump_all(documents, stream=None, **kwds)`, `dump_all(...)`
 
 `documents` must hold exactly one item, since a YAYS stream holds exactly one
-document. Any other number raises `ValueError` (**Proposed**).
+document. Any other number raises `ValueError`. More than one document will
+raise `NotImplementedError` instead (DESIGN.md, "More than one document is not
+implemented").
 
 ### Accepted data
 
@@ -118,7 +119,7 @@ PyYAML's keywords, with py-yays's treatment:
 | `default_flow_style` | `False` | yays mode: as PyYAML. `True` writes flow style throughout; `None` writes flow style for collections that hold only scalars. |
 | `default_style` | `None` | yays mode: the preferred scalar style (`'"'`, `"'"`, `'|'`, `'>'`), used where it represents the string exactly. `'>'` currently writes literal (`|`) block scalars, which load the same. |
 | `canonical` | `None` | Only `None` or `False`. PyYAML's canonical form uses tags and explicit keys. |
-| `indent` | `None` (2) | yays mode: block indentation, as PyYAML. json mode: **Proposed**, as `json.dumps` (`None` writes one line). |
+| `indent` | `None` (2) | yays mode: block indentation, as PyYAML. json mode: as `json.dumps` (`None` writes one line). |
 | `width` | `None` (80) | Accepted. YAYS scalars are single-line, so long scalars are never folded across lines as PyYAML does. Flow collections are not wrapped yet either, so it currently has no effect. |
 | `allow_unicode` | `None` (false) | yays mode: as PyYAML; when false, non-ASCII characters are escaped (`\xE9`, `\U0001F600`). json mode: BMP characters as `\uHHHH`; characters above U+FFFF are written raw, since JSON can only escape them as surrogate pairs, which SPEC §12.6 rule 5 forbids (**Proposed**). |
 | `line_break` | `None` | Only `None` or `"\n"`. YAYS output uses LF (SPEC §4.3). |
@@ -133,18 +134,18 @@ py-yays's own keywords:
 
 | Keyword | Default | Meaning |
 |---------|---------|---------|
-| `mode` (**Proposed** name) | `"yays"` | `"yays"` or `"json"` (SPEC §12.5, §12.6). The values follow the spec's mode names. |
-| `quote_typed_strings` (**Proposed** name) | `False` | yays mode: quote strings that YAML 1.2 would read as a boolean, integer or float (`"8080"`, `"true"`), so other YAML tools read them as strings too (SPEC §12.5 rule 4). json mode always quotes them. |
+| `mode` | `"yays"` | `"yays"` or `"json"` (SPEC §12.5, §12.6). The values follow the spec's mode names. |
+| `quote_typed_strings` | `False` | yays mode: quote strings that YAML 1.2 would read as a boolean, integer or float (`"8080"`, `"true"`), so other YAML tools read them as strings too (SPEC §12.5 rule 4). json mode always quotes them. |
 
-Values outside these limits raise `ValueError` (**Proposed**).
+Values outside these limits raise `ValueError`.
 
 ## Loader and Dumper classes
 
 | Classes | py-yays |
 |---------|--------|
-| `BaseLoader`, `SafeLoader`, `FullLoader`, `Loader`, `UnsafeLoader` | All load YAYS the same way (**Proposed**). Constructor: `Loader(stream, *, allow_surrogate_pairs=True)`; methods `get_single_data()` and `dispose()`. Unlike PyYAML's `BaseLoader`, which loads null as the string `"null"` or `""`, py-yays's loads it as `None`. |
-| `BaseDumper`, `SafeDumper`, `Dumper` | All write YAYS the same way (**Proposed**). Constructor: `Dumper(stream, **kwds)`, with the keywords above. |
-| `CBaseLoader`, `CSafeLoader`, `CFullLoader`, `CLoader`, `CUnsafeLoader`, `CBaseDumper`, `CSafeDumper`, `CDumper` | Aliases of the classes above, so `from yaml import CSafeLoader` keeps working (**Proposed**). py-yays has no C extension, and `__with_libyaml__` is `False`. |
+| `BaseLoader`, `SafeLoader`, `FullLoader`, `Loader`, `UnsafeLoader` | All load YAYS the same way. Constructor: `Loader(stream, *, allow_surrogate_pairs=True)`; methods `get_single_data()` and `dispose()`. Unlike PyYAML's `BaseLoader`, which loads null as the string `"null"` or `""`, py-yays's loads it as `None`. |
+| `BaseDumper`, `SafeDumper`, `Dumper` | All write YAYS the same way. Constructor: `Dumper(stream, **kwds)`, with the keywords above. |
+| `CBaseLoader`, `CSafeLoader`, `CFullLoader`, `CLoader`, `CUnsafeLoader`, `CBaseDumper`, `CSafeDumper`, `CDumper` | Aliases of the classes above, so `from yaml import CSafeLoader` keeps working. py-yays has no C extension, and `__with_libyaml__` is `False`. |
 
 ## Exceptions
 
@@ -180,7 +181,7 @@ YAMLError
 | Class | Issued |
 |-------|--------|
 | `CastWarning(UserWarning)` | Once per load or dump call that casts at least one value or key. |
-| `SurrogatePairWarning(UserWarning)` (**Proposed** name) | Once per load call that combines at least one surrogate pair. |
+| `SurrogatePairWarning(UserWarning)` | Once per load call that combines at least one surrogate pair. |
 
 Both are attributed to the line that called py-yays. They can be filtered or
 turned into errors with the `warnings` module; as an error, the call stops at the
@@ -189,9 +190,9 @@ first cast or pair. The message text is not part of the API.
 ## Logging
 
 Every cast and every surrogate pair is logged at `INFO` on the package's logger,
-which is named after the package: `yays` (**Proposed**). The
+which is named after the package: `yays`. The
 message is for people and may change. The details are attributes of the log
-record (**Proposed** names):
+record:
 
 - `record.cast`, for a cast:
   - `direction`: `"load"` or `"dump"`;
@@ -213,9 +214,9 @@ record (**Proposed** names):
 |--------|-----|
 | `add_implicit_resolver`, `add_path_resolver` | Resolving scalars to other types is what YAYS rules out (SPEC §11.1). They raise `NotImplementedError`. |
 | `YAMLObject` | It works through tags, which YAYS does not have. Instances are refused on dump like any other unknown type. |
-| `add_constructor`, `add_multi_constructor` | **Undecided** (Phase 2). Constructors for custom tags could never run, since YAYS has no tags; constructors for standard tags would bring back typed scalars. |
-| `add_representer`, `add_multi_representer` | **Undecided** (Phase 2). |
-| `scan`, `parse`, `compose`, `compose_all`, `emit`, `serialize`, `serialize_all`, and the `tokens`, `events` and `nodes` modules | **Undecided** (Phase 2). py-yays's parser does not produce PyYAML's tokens or events (ARCHITECTURE.md). |
+| `add_constructor`, `add_multi_constructor` | Not supported. Constructors for custom tags could never run, since YAYS has no tags; constructors for standard tags would bring back typed scalars. Not defined yet; they will raise `NotImplementedError` (DESIGN.md). |
+| `add_representer`, `add_multi_representer` | Not supported: the dumper writes only the accepted types, so callers convert other values first. Not defined yet; they will raise `NotImplementedError` (DESIGN.md). |
+| `scan`, `parse`, `compose`, `compose_all`, `emit`, `serialize`, `serialize_all`, and the `tokens`, `events` and `nodes` modules | Not supported, except `compose` and `compose_all`, planned for Phase 2 to return py-yays's own node tree. py-yays's parser does not produce PyYAML's tokens or events (ARCHITECTURE.md). |
 
 ## ruamel.yaml
 
@@ -224,8 +225,9 @@ with `load`, `load_all`, `dump(data, stream)` and `dump_all`, and the usual
 settings (`indent()`, `width`, `default_flow_style`, `explicit_start`,
 `allow_unicode`). Its defaults are those of `safe_dump`, not ruamel.yaml's
 (DESIGN.md); `quote_typed_strings=True` quotes typed-looking strings as
-ruamel.yaml does. Whether `typ="rt"` keeps comments through a load and dump is
-**Undecided**.
+ruamel.yaml does. Comments will be kept through a load and dump, with key
+order preserved (DESIGN.md); which API offers it, such as `typ="rt"`, is not
+decided.
 
 ## Module attributes
 
