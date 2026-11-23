@@ -153,6 +153,34 @@ class _YaysEmitter:
         pad = " " * content_indent
         return "|" + indicator + chomping, [pad + line if line else "" for line in lines]
 
+    def folded(self, text: str, n: int) -> tuple[str, list[str]] | None:
+        """A folded block scalar for ``text`` whose parent has indentation ``n``, or
+        None where folding it would need more than the simple rules (DESIGN.md,
+        "`default_style='>'` writes folded block scalars")."""
+        if "\t" in text or text.startswith("\n") or self.literal(text, n) is None:
+            return None
+        trailing = len(text) - len(text.rstrip("\n"))
+        segments = text[: len(text) - trailing].split("\n")
+        if any(seg != seg.strip(" ") for seg in segments):
+            return None
+        pad = " " * (n + self.step if n >= 0 else self.step)
+        lines: list[str] = []
+        for index, seg in enumerate(segments):
+            if index:
+                lines.append("")  # one empty line per line break between content lines
+            if seg:
+                lines.append(pad)
+                for i, char in enumerate(seg):
+                    # No segment starts or ends with a space (checked above), so a space
+                    # here has a neighbour on both sides.
+                    single = char == " " and seg[i - 1] != " " and seg[i + 1] != " "
+                    if single and len(lines[-1]) > self.width:
+                        lines.append(pad)
+                    else:
+                        lines[-1] += char
+        chomping = "-" if trailing == 0 else ("" if trailing == 1 else "+")
+        return ">" + chomping, lines + [""] * max(trailing - 1, 0)
+
     def block_scalar_or_inline(self, text: str | None, n: int) -> tuple[str, list[str]]:
         """Write a block-context value: one inline string, or a header and lines."""
         if text is not None:
@@ -160,7 +188,7 @@ class _YaysEmitter:
             # Plain and single-quoted scalars cannot hold a line break, so a
             # multi-line string is written literal unless double quotes are asked for.
             if style in ("|", ">") or (style != '"' and "\n" in text):
-                block = self.literal(text, n)
+                block = (self.folded(text, n) if style == ">" else None) or self.literal(text, n)
                 if block is not None:
                     return block
         return self.scalar(text, flow=False), []
