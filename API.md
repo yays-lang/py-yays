@@ -365,7 +365,9 @@ Attributes, read at each `load` or `dump`:
 
 A setting outside these values raises `ValueError`, naming it: `load` checks
 `allow_duplicate_keys` and `version`; `dump` checks every setting in the table
-except `allow_duplicate_keys` and `allow_surrogate_pairs`. ruamel.yaml's other
+except `allow_duplicate_keys`, `allow_surrogate_pairs` and `preserve_quotes`.
+`allow_surrogate_pairs` and `preserve_quotes` are read as true or false and
+take any value. ruamel.yaml's other
 settings (`canonical`, `top_level_colon_align`, `prefix_colon`,
 `compact_seq_seq`, `compact_seq_map`, ...) are not read; setting one has no
 effect on the output. As in ruamel.yaml, a misspelled attribute (`yaml.widht`)
@@ -384,9 +386,10 @@ the item column, or at its key's column + `map_indent` under a key.
 `indent(mapping=2, sequence=4, offset=2)` writes `a:` then `  - x`;
 `indent(mapping=2, sequence=2, offset=2)` writes `a:` then `  - x`, the item two
 columns after its `-`. Where `sequence_indent - sequence_dash_offset` is less
-than 2, ruamel.yaml writes the first line the same way but the item's other
-lines at *c* + `sequence_indent`, which is not valid YAML; py-yays writes them
-at the item column. Each of the three values is an integer from 0 to 9
+than 2, ruamel.yaml writes the first key of a mapping in an item there but its
+other keys at *c* + `sequence_indent`, which is not valid YAML, and starts a
+sequence in an item on the next line; py-yays writes both as above, from the
+item column on the line of the `-`. Each of the three values is an integer from 0 to 9
 (`map_indent` and `sequence_indent` from 1); `None` keeps the default.
 
 The PyYAML-style `indent=n` keyword of `safe_dump` keeps PyYAML's layout, which
