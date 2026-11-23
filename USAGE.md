@@ -223,8 +223,10 @@ The differences in one place:
 ## Migrating from ruamel.yaml
 
 Planned for Phase 2: the common `YAML()` object, `yaml.load(stream)` and
-`yaml.dump(data, stream)`. Output follows PyYAML's defaults rather than
-ruamel.yaml's: non-ASCII characters are escaped unless `allow_unicode` is set, and
-strings such as `8080` are written plain. Pass `quote_typed_strings=True` to quote
-them as ruamel.yaml does. Comments do not survive a load and dump yet; a way to
-keep them, with key order, is planned (DESIGN.md).
+`yaml.dump(data, stream)`, with `indent(mapping=, sequence=, offset=)`. Output
+follows PyYAML's defaults rather than ruamel.yaml's: non-ASCII characters are
+escaped unless `allow_unicode` is set, and strings such as `8080` are written
+plain. Pass `quote_typed_strings=True` to quote them as ruamel.yaml does.
+`YAML(typ="safe")` writes collections of scalars in flow style, as ruamel.yaml
+does. The default, `typ="rt"`, will keep comments, key order and styles through
+a load and dump, as ruamel.yaml's does (DESIGN.md).
