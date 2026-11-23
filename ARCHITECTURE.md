@@ -98,7 +98,10 @@ that the parser's tree can stay small and private.
 2. **Emitter.** Writes the nodes in the chosen mode:
    - **yays mode** (SPEC §12.5): block style for non-empty collections unless the
      caller asks for flow style, `{}` and `[]` when empty, and PyYAML's layout
-     (a sequence at its key's indentation, compact collections after `-`). For
+     (a sequence at its key's indentation, compact collections after `-`), or,
+     for `YAML()`, ruamel.yaml's layout: a mapping indent, a sequence indent and
+     a dash offset, with each item counted from its item column (API.md,
+     "ruamel.yaml"). For
      each scalar, the first style that represents it exactly, in PyYAML's order
      of preference: plain, single-quoted, double-quoted with escapes; literal
      block scalars for multi-line values where SPEC §9.4 can represent them
@@ -140,8 +143,8 @@ attributes for compatibility; messages show them 1-based, as PyYAML does.
 
 ## Compatibility layers
 
-The PyYAML module functions, the Loader and Dumper classes and, in Phase 2,
-the ruamel.yaml-style `YAML` class are thin wrappers around one core load
+The PyYAML module functions, the Loader and Dumper classes and the
+ruamel.yaml-style `YAML` class are thin wrappers around one core load
 function and one core dump function. Behavior lives in the core, never in a
 wrapper.
 
@@ -166,7 +169,7 @@ yays/
     loader.py         PyYAML-compatible Loader classes
     dumper.py         PyYAML-compatible Dumper classes
     unsupported.py    the PyYAML names py-yays refuses, and the reason for each
-    ruamel_compat.py  ruamel.yaml-style YAML class (Phase 2, not written yet)
+    ruamel_compat.py  ruamel.yaml-style YAML class
 ```
 
 The parser is a `Parser` class with one method per grammar production in SPEC

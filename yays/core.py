@@ -100,6 +100,7 @@ def dump_options(
     sort_keys: bool = False,
     mode: str = "yays",
     quote_typed_strings: bool = False,
+    layout: tuple[int, int, int] | None = None,
 ) -> DumpOptions:
     """Check PyYAML's dump keywords and py-yays's own; raise ValueError for
     values YAYS cannot honor."""
@@ -140,6 +141,7 @@ def dump_options(
             explicit_start=bool(explicit_start),
             explicit_end=bool(explicit_end),
             width=width if width is not None else 80,
+            layout=layout if mode == "yays" else None,
         ),
         encoding,
         bool(sort_keys),

@@ -134,7 +134,9 @@ Columns count code points as written, after any escaping. A continuation line is
 indented by one indentation step per level of flow nesting, counted from the
 indentation of the enclosing block mapping or sequence (0 at the root, and 0 for
 a sequence written without indentation under a key, as `k:` then `- [...]`),
-which keeps it indented past its parent as SPEC §8.3 rule 2 requires. A closing
+which keeps it indented past its parent as SPEC §8.3 rule 2 requires. Under
+`YAML()`'s layout the step is `map_indent`, counted from the column of the key
+or `-` before the collection. A closing
 bracket is never moved to a line of its own, and an empty `[]` or `{}` is never
 broken. `width` defaults to 80; `None`, 0, a negative value or one of at most
 twice the indentation means 80, and `float("inf")` never wraps, as in PyYAML.
@@ -152,7 +154,8 @@ break. A line break between two content lines is written as an empty line (n
 breaks as n empty lines); trailing line breaks are kept by the chomping
 indicator, as for literal scalars (`'a'` is written `>-`, `'a\n'` `>`, `'a\n\n'`
 `>+` with one empty line). Content is indented one step past its key or `-`
-(one step at the root). A line is broken only at a single space between two
+(one step at the root); under `YAML()`'s layout, where a literal block scalar's
+lines start (API.md, "ruamel.yaml"). A line is broken only at a single space between two
 non-blank characters, once the line, counted from column 0, has passed `width`,
 as PyYAML folds; so a word longer than `width` and a run of spaces are never
 broken. These are the strings whose folding needs none of YAML's rules for
@@ -199,6 +202,23 @@ the offset of the `-` within the sequence indentation (`indent(mapping=2,
 sequence=4, offset=2)` is a common choice). In round-trip mode it keeps each
 collection's flow or block style and each block scalar's style as loaded, and
 with `preserve_quotes=True` each scalar's quote style. Decided 2026-11-22.
+
+Settings YAYS cannot honor are refused rather than ignored where honoring them
+would change what is read or written: `version` would write a `%YAML`
+directive and `allow_duplicate_keys=True` would accept documents that are not
+YAYS, so both raise `ValueError`. ruamel.yaml's layout settings that py-yays
+does not implement (`top_level_colon_align`, `prefix_colon`, the `compact_*`
+flags, ...) only change spacing, never what the document says, so they are
+not read; refusing them would break programs for no gain in correctness. As
+in ruamel.yaml, a sequence item starts at least two columns after its `-`,
+whatever the offset: closer, the `-` would not be followed by whitespace (SPEC
+§7.3 rule 1). Unlike ruamel.yaml, py-yays then counts the rest of the item from
+that column too: ruamel.yaml writes the item's other lines at the unadjusted
+column, which is not valid YAML, and py-yays's output must always be YAYS.
+
+`safe_dump`'s `indent=n` keeps PyYAML's layout and `YAML()` follows
+ruamel.yaml's, though the two differ for scalars in sequence items (`- x` and
+`-   x` at `n=4`): each API keeps the output its users already have.
 
 ### More than one document is not implemented
 
