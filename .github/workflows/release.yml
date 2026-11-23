@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# Publish a release to PyPI when a version tag (a bare version, such as 0.2.0
+# or 0.2.0b1) is pushed to the upstream repository. See RELEASING.md.
+name: Release
+
+on:
+  push:
+    tags:
+      - "[0-9]*"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Forks hold topic branches only; never publish from one.
+    if: github.repository == 'yays-lang/py-yays'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install -e '.[test,lint]'
+      - name: Lint and test the tagged commit
+        run: |
+          ruff check yays tests
+          ruff format --check yays tests
+          pytest
+
+  build:
+    needs: test
+    if: github.repository == 'yays-lang/py-yays'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check that the tag is on main or a release branch
+        run: |
+          # fetch-depth 0 fetched every branch as refs/remotes/origin/*.
+          for branch in $(git for-each-ref --format='%(refname)' refs/remotes/origin/main refs/remotes/origin/release/); do
+            if git merge-base --is-ancestor "$GITHUB_SHA" "$branch"; then
+              echo "tag $GITHUB_REF_NAME is on $branch"
+              exit 0
+            fi
+          done
+          echo "::error::tag $GITHUB_REF_NAME is not on main or a release/* branch"
+          exit 1
+      - name: Install the build tools
+        run: python -m pip install build twine
+      - name: Build the sdist and wheel
+        run: python -m build
+      - name: Check the distributions
+        run: twine check --strict dist/*
+      - name: Check that the tag matches the package version
+        run: |
+          python -m venv /tmp/check
+          /tmp/check/bin/pip install dist/*.whl
+          # -I keeps the checkout off sys.path, so yays is imported from the wheel.
+          /tmp/check/bin/python -I - "$GITHUB_REF_NAME" <<'EOF'
+          import sys
+
+          import yays
+
+          tag, version = sys.argv[1], yays.__version__
+          if tag != version:
+              sys.exit(f"tag {tag!r} does not match yays.__version__ {version!r}")
+          print(f"version {version}")
+          EOF
+        env:
+          PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.repository == 'yays-lang/py-yays'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/yays/
+    permissions:
+      id-token: write  # PyPI trusted publishing; no token is stored
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
