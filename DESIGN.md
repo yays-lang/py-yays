@@ -231,9 +231,10 @@ The nodes `compose` returns have PyYAML's shape (`yaml.nodes`): `Node`,
 `ScalarNode`, `CollectionNode`, `SequenceNode` and `MappingNode`, with `tag`,
 `value`, `start_mark`, `end_mark`, and `style` or `flow_style`, so code that
 walks PyYAML's nodes keeps working. They are public, in `yays.nodes` and at the
-top level (`yays.ScalarNode`), as in PyYAML. `compose` converts the parser's
-own tree into them; that tree, now in `yays/nodes.py`, moves to an internal
-module of another name, so `yays.nodes` holds only the public classes. Their tags follow YAYS's schema, not the core schema: a scalar is
+top level (`yays.ScalarNode`), as in PyYAML. `compose` converts the parser's own
+tree into them; that tree, now in `yays/nodes.py`, moves to an internal module
+of another name, so `yays.nodes` holds only the public classes. The tags of
+these nodes follow YAYS's schema, not the core schema: a scalar is
 `tag:yaml.org,2002:str`, or `tag:yaml.org,2002:null` where it loads as null, so
 `42` composes as a string. Decided 2026-11-22.
 
@@ -245,7 +246,7 @@ order through a load and dump, as ruamel.yaml's round-trip mode does, in the
 same place: `YAML()`, whose default `typ` is `"rt"`, loads into dict and list
 subclasses that carry the comments (and the styles above), and dumps them back.
 The other `typ` values and the PyYAML-style functions return plain dicts and
-lists and drop comments. `YAML().dump` accepts these two subclasses as
+lists and drop comments. `YAML().dump`, whatever its `typ`, accepts these two subclasses as
 mappings and sequences, an exception to "Only JSON-shaped types are dumped"
 that `safe_dump` does not share. ruamel.yaml users get the behavior they had without
 changing code. Decided 2026-11-22.
