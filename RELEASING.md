@@ -57,6 +57,14 @@ with a new version.
 No PyPI token is stored: trusted publishing gives the `publish` job a
 short-lived token through GitHub's OpenID Connect.
 
+Every action is pinned to a commit SHA, with its version as a comment
+(`actions/checkout@<sha> # v4.4.0`), so a moved tag cannot change what runs.
+Dependabot (`.github/dependabot.yml`) opens one grouped pull request into
+`develop` each week for the actions and one for the Python test and lint
+dependencies, keeping the pins in that form. Its branches and pull requests
+live upstream on GitHub, outside the workspace's branch rule
+(`yays-project/DEVELOPMENT.md`).
+
 ## One-time setup
 
 Done by the owner, once:
