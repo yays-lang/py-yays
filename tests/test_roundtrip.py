@@ -189,6 +189,8 @@ OPTIONS = [
     {"allow_unicode": True},
     {"quote_typed_strings": True},
     {"default_flow_style": True},
+    {"default_flow_style": True, "width": 12},  # flow collections wrapped (DESIGN.md)
+    {"default_flow_style": None, "width": 20},
     {"default_flow_style": None, "indent": 4},
     {"default_style": '"'},
     {"default_style": "'"},
