@@ -42,7 +42,7 @@ def dump_options(
     default_flow_style: bool | None = False,
     canonical: bool | None = None,
     indent: int | None = None,
-    width: int | None = None,
+    width: float | None = None,
     allow_unicode: bool | None = None,
     line_break: str | None = None,
     encoding: str | None = None,
@@ -82,7 +82,6 @@ def dump_options(
             raise ValueError(
                 f"indent must be None or a non-negative int in json mode, not {indent!r}"
             )
-    del width  # Accepted for compatibility; YAYS scalars are never folded.
     return DumpOptions(
         EmitOptions(
             mode=mode,
@@ -93,6 +92,7 @@ def dump_options(
             quote_typed_strings=bool(quote_typed_strings),
             explicit_start=bool(explicit_start),
             explicit_end=bool(explicit_end),
+            width=width if width is not None else 80,
         ),
         encoding,
         bool(sort_keys),

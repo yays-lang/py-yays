@@ -55,6 +55,7 @@ class EmitOptions:
     quote_typed_strings: bool = False
     explicit_start: bool = False
     explicit_end: bool = False
+    width: float = 80
 
 
 def _key_length_check(written: str) -> str:
@@ -71,6 +72,9 @@ class _YaysEmitter:
         self.options = options
         indent = options.indent
         self.step = indent if isinstance(indent, int) and 1 < indent < 10 else 2
+        width = options.width
+        # PyYAML's rule: a width of at most twice the indentation means 80.
+        self.width = width if width and width > 2 * self.step else 80
 
     # -- scalars ------------------------------------------------------------------
 
@@ -173,15 +177,40 @@ class _YaysEmitter:
             return all(item is None or isinstance(item, str) for item in items)
         return bool(style)
 
-    def flow(self, value: Tree) -> str:
-        if isinstance(value, dict):
-            entries = ", ".join(
-                f"{self.key(key, True)}: {self.flow(item)}" for key, item in value.items()
-            )
-            return "{" + entries + "}"
-        if isinstance(value, list):
-            return "[" + ", ".join(self.flow(item) for item in value) + "]"
-        return self.scalar(value, flow=True)
+    def flow(self, value: Tree, head: str, base: int) -> list[str]:
+        """Write ``value`` in flow style after ``head`` (the start of its first line),
+        as lines, wrapped at the width as PyYAML wraps them (DESIGN.md, "Flow
+        collections wrap at `width`"). ``base`` is the indentation of the enclosing
+        block collection, 0 at the root; each flow level adds one step."""
+        lines = [head]
+
+        def entry_break(indent: int) -> bool:
+            if len(lines[-1]) > self.width:
+                lines.append(" " * indent)
+                return True
+            return False
+
+        def write(node: Tree, indent: int) -> None:
+            if isinstance(node, (dict, list)) and node:
+                inner = indent + self.step
+                lines[-1] += "{" if isinstance(node, dict) else "["
+                items = node.items() if isinstance(node, dict) else enumerate(node)
+                for index, (key, item) in enumerate(items):
+                    if index:
+                        lines[-1] += ","
+                    if not entry_break(inner) and index:
+                        lines[-1] += " "
+                    if isinstance(node, dict):
+                        lines[-1] += f"{self.key(key, True)}: "
+                    write(item, inner)
+                lines[-1] += "}" if isinstance(node, dict) else "]"
+            elif isinstance(node, (dict, list)):
+                lines[-1] += "{}" if isinstance(node, dict) else "[]"
+            else:
+                lines[-1] += self.scalar(node, flow=True)
+
+        write(value, base)
+        return lines
 
     def value(self, value: Tree, n: int, prefix: str, out: list[str], in_sequence: bool) -> None:
         """Write ``value`` after ``prefix`` (a key and ``:``, or a ``-``).
@@ -193,7 +222,7 @@ class _YaysEmitter:
             out.append(f"{prefix} {head}")
             out.extend(lines)
         elif not value or self.use_flow(value):
-            out.append(f"{prefix} {self.flow(value)}")
+            out.extend(self.flow(value, f"{prefix} ", n))
         elif in_sequence:
             # Compact collection on the line of the "-" (SPEC §7.3 rule 3).
             first = prefix + " " * (self.step - 1)
@@ -227,7 +256,7 @@ class _YaysEmitter:
             out.append("---")
         if isinstance(tree, (dict, list)):
             if not tree or self.use_flow(tree):
-                out.append(self.flow(tree))
+                out.extend(self.flow(tree, "", 0))
             elif isinstance(tree, dict):
                 self.mapping(tree, 0, out)
             else:
