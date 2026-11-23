@@ -138,8 +138,28 @@ which keeps it indented past its parent as SPEC §8.3 rule 2 requires. A closing
 bracket is never moved to a line of its own, and an empty `[]` or `{}` is never
 broken. `width` defaults to 80; `None`, 0, a negative value or one of at most
 twice the indentation means 80, and `float("inf")` never wraps, as in PyYAML.
-Scalars are never broken, since YAYS scalars are single-line (SPEC §9).
+Plain and quoted scalars are never broken, since YAYS keeps them single-line
+(SPEC §9.1-§9.3).
 Decided 2026-11-22 (the owner: "respect input width, default to pyyaml width").
+
+### `default_style='>'` writes folded block scalars
+
+With `default_style='>'`, a string is written as a folded block scalar (SPEC
+§9.4) when `'|'` would write it as a literal one (so not an empty string, nor one
+holding a character that must be escaped, §12.4 rules 5 and 10), it holds no
+tab, no line of it starts or ends with a space, and it does not start with a line
+break. A line break between two content lines is written as an empty line (n
+breaks as n empty lines); trailing line breaks are kept by the chomping
+indicator, as for literal scalars (`'a'` is written `>-`, `'a\n'` `>`, `'a\n\n'`
+`>+` with one empty line). Content is indented one step past its key or `-`
+(one step at the root). A line is broken only at a single space between two
+non-blank characters, once the line, counted from column 0, has passed `width`,
+as PyYAML folds; so a word longer than `width` and a run of spaces are never
+broken. These are the strings whose folding needs none of YAML's rules for
+more-indented lines or leading breaks, so every reader folds them the same way.
+Any other string is written as with `'|'` (a literal block scalar, or double
+quotes where a literal cannot represent it); PyYAML instead writes more-indented
+lines into a folded scalar and falls back to double quotes. Decided 2026-11-22.
 
 ### Root scalars get no document end marker
 
