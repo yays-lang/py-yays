@@ -49,11 +49,7 @@ def compose(stream: object, *, allow_surrogate_pairs: bool = True) -> nodes.Node
 def _convert(root: tree.Node, source: Source) -> nodes.Node:
     """The public nodes for a tree, with YAYS's tags and PyYAML's marks."""
     count = len(source.lines)
-    text = source.text
-    if text == "" or text.endswith("\n"):
-        stream_end = Mark(source.name, len(text), count, 0)
-    else:
-        stream_end = Mark(source.name, len(text), count - 1, len(source.lines[-1]))
+    stream_end = source.end_mark()
 
     def mark(line: int, column: int) -> Mark:
         return source.mark(line, column) if line < count else stream_end

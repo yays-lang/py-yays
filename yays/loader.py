@@ -8,6 +8,7 @@ they construct, and YAYS documents have no tags (DESIGN.md).
 from __future__ import annotations
 
 from . import core
+from .nodes import Node
 from .unsupported import refuse
 
 __all__ = [
@@ -52,11 +53,11 @@ class BaseLoader:
         """Whether a document is left to compose (PyYAML's ``compose_all`` protocol)."""
         return not self._done
 
-    def get_node(self) -> object:
+    def get_node(self) -> Node:
         self._take()
         return core.compose(self.stream, allow_surrogate_pairs=self.allow_surrogate_pairs)
 
-    def get_single_node(self) -> object:
+    def get_single_node(self) -> Node:
         return self.get_node()
 
     # PyYAML's extension hooks, refused as the module-level functions are.

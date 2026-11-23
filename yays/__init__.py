@@ -182,7 +182,7 @@ def compose(
     """
     loader = Loader(stream, allow_surrogate_pairs=allow_surrogate_pairs)
     try:
-        return loader.get_single_node()  # type: ignore[return-value]
+        return loader.get_single_node()
     finally:
         loader.dispose()
 

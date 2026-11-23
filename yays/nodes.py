@@ -4,11 +4,15 @@
 
 from __future__ import annotations
 
+from .error import Mark
+
 __all__ = ["CollectionNode", "MappingNode", "Node", "ScalarNode", "SequenceNode"]
 
 
 class Node:
-    def __init__(self, tag: str, value: object, start_mark: object, end_mark: object) -> None:
+    def __init__(
+        self, tag: str, value: object, start_mark: Mark | None, end_mark: Mark | None
+    ) -> None:
         self.tag = tag
         self.value = value
         self.start_mark = start_mark
@@ -25,8 +29,8 @@ class ScalarNode(Node):
         self,
         tag: str,
         value: str,
-        start_mark: object = None,
-        end_mark: object = None,
+        start_mark: Mark | None = None,
+        end_mark: Mark | None = None,
         style: str | None = None,
     ) -> None:
         super().__init__(tag, value, start_mark, end_mark)
@@ -38,8 +42,8 @@ class CollectionNode(Node):
         self,
         tag: str,
         value: list,
-        start_mark: object = None,
-        end_mark: object = None,
+        start_mark: Mark | None = None,
+        end_mark: Mark | None = None,
         flow_style: bool | None = None,
     ) -> None:
         super().__init__(tag, value, start_mark, end_mark)
