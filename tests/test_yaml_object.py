@@ -148,6 +148,14 @@ class TestLoad:
             assert y.load(text) == {"a": "café"}
         assert y.load(b"a: b") == {"a": "b"}
 
+    def test_paths_for_load_all_and_compose(self, tmp_path):
+        path = tmp_path / "doc.yays"
+        path.write_bytes(b"a: b\n")
+        y = yays.YAML()
+        assert list(y.load_all(path)) == [{"a": "b"}]
+        assert y.compose(path).value[0][1].value == "b"
+        assert [n.value[0][1].value for n in y.compose_all(path)] == ["b"]
+
     def test_load_all_yields_one_document(self):
         generator = yays.YAML().load_all("a: b")
         assert inspect.isgenerator(generator)
