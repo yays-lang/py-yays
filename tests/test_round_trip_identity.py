@@ -165,7 +165,7 @@ class TestEdits:
         y = yays.YAML()
         data = y.load("- a: 1   # one\n  b: 2\n- c: 3\n")
         data[0]["a"] = "9"
-        assert text_of(y, data) == "- a: 9   # one\n  b: 2\n- c: 3\n"
+        assert text_of(y, data) == "- a: '9' # one\n  b: 2\n- c: 3\n"
 
     def test_deleted_entry_leaves_its_neighbours(self):
         y = yays.YAML()
@@ -203,14 +203,14 @@ class TestEdits:
         y = yays.YAML()
         data = y.load("a: 1   # a\nb: 2\n")
         data["a"] = data.pop("a")
-        assert text_of(y, data) == "b: 2\na: 1\n"
+        assert text_of(y, data) == "b: 2\na: '1'\n"
 
     def test_moved_value_is_written_by_the_settings(self):
         # API.md: kept only where it was read.
         y = yays.YAML()
         data = y.load("a:\n    x:\n        y: 1\nb: 2\n")
         data["b"] = data["a"]["x"]
-        assert text_of(y, data) == "a:\n    x:\n        y: 1\nb:\n  y: 1\n"
+        assert text_of(y, data) == "a:\n    x:\n        y: 1\nb:\n  y: '1'\n"
         assert text_of(y, data["a"]) == "x:\n  y: 1\n"
 
     def test_dropped_item_comments_mean_the_settings(self):

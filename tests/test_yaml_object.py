@@ -197,7 +197,8 @@ class TestDump:
 
     def test_rt_writes_as_safe_dump(self):
         data = {"a": [1, 2.5, True, None], "b": {"c": "d"}, "e": "x\ny\n"}
-        assert ours(data) == dump(data)
+        # Round-trip mode quotes typed-looking strings and writes non-ASCII as is.
+        assert ours(data) == dump(data, quote_typed_strings=True, allow_unicode=True)
 
     def test_text_binary_and_path(self, tmp_path):
         y = yays.YAML()

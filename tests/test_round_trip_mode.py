@@ -205,19 +205,19 @@ class TestRewritten:
                 "a:\n    b: c   # x\n    # before d\n    d: E\n",
             ),
             # Spacing and flow layout of a changed entry follow the settings.
-            ("a:   b\nc: [ x ,y ]\n", ("c",), ["x", "z"], "a:   b\nc: [x, z]\n"),
+            ("a:   b\nc: [ x ,y ]\n", ("c", 1), "z", "a:   b\nc: [x, z]\n"),
             # An unchanged neighbour keeps its quotes and escapes.
             ("a: 'x'\nb: \"\\x41\"\n", ("b",), "B", "a: 'x'\nb: B\n"),
             # Markers and the text around the entries stay.
             ("---\na: b   \n...\n", ("a",), "c", "---\na: c\n...\n"),
             # A changed value on the next line moves up; its key comment goes.
-            ("a:  # gone\n  [1, 2]  # kept\n", ("a",), ["1", "3"], "a: [1, 3]  # kept\n"),
+            ("a:  # gone\n  [x, y]  # kept\n", ("a", 1), "z", "a: [x, z]  # kept\n"),
             # Comments inside a changed flow collection are not kept.
-            ("a: [x,  # gone\n  y]\n", ("a",), ["x", "z"], "a: [x, z]\n"),
+            ("a: [x,  # gone\n  y]\n", ("a", 1), "z", "a: [x, z]\n"),
             # A tab before a changed entry's comment is written as spaces.
-            ("a: 1\t# tab\nb: 2\n", ("a",), "9", "a: 9 # tab\nb: 2\n"),
+            ("a: 1\t# tab\nb: 2\n", ("a",), "9", "a: '9' # tab\nb: 2\n"),
             # New lines take the document's line break; the BOM stays.
-            ("\ufeffa: 1   # c\r\nb: 2\r\n", ("b",), "3", "\ufeffa: 1   # c\r\nb: 3\r\n"),
+            ("\ufeffa: 1   # c\r\nb: 2\r\n", ("b",), "3", "\ufeffa: 1   # c\r\nb: '3'\r\n"),
             # An unchanged neighbour keeps its unneeded indicator.
             ("a: |2\n  x\nb: c\n", ("b",), "d", "a: |2\n  x\nb: d\n"),
             # A changed item keeps the sequence's item column.
@@ -293,7 +293,7 @@ class TestPlacement:
         y = rt()
         data = y.load("a: 1\n# tail\n")
         data["b"] = "2"
-        assert text_of(y, data) == "a: 1\nb: 2\n# tail\n"
+        assert text_of(y, data) == "a: 1\nb: '2'\n# tail\n"
 
     def test_comment_lines_move_with_their_entry(self):
         # "# about a" is a head comment; a key popped and added again is new.
@@ -301,7 +301,7 @@ class TestPlacement:
         data = y.load("# about a\na: 1\n# about b\nb: 2\n")
         value = data.pop("a")
         data["a"] = value
-        assert text_of(y, data) == "# about a\n# about b\nb: 2\na: 1\n"
+        assert text_of(y, data) == "# about a\n# about b\nb: 2\na: '1'\n"
         data = y.load("x: 0\n# about a\na: 1\nb: 2\n")
         value = data.pop("a")
         assert text_of(y, data) == "x: 0\nb: 2\n"
@@ -326,7 +326,7 @@ class TestPlacement:
         del data["a"]["b"]
         assert text_of(y, data) == "a:\n  x: 0\n  # mid\nd: 2\n"
         data["a"]["y"] = "1"
-        assert text_of(y, data) == "a:\n  x: 0\n  y: 1\n  # mid\nd: 2\n"
+        assert text_of(y, data) == "a:\n  x: 0\n  y: '1'\n  # mid\nd: 2\n"
         deeper = y.load("a:\n  x: 0\n  b:\n    c: 1\n    # deep\nd: 2\n")
         del deeper["a"]["b"]
         assert text_of(y, deeper) == "a:\n  x: 0\nd: 2\n"
@@ -366,7 +366,7 @@ class TestEdits:
         y = rt()
         data = y.load("a: 1      # x\nbbb: 22   # y\n")
         data["a"] = "1000"
-        assert text_of(y, data) == "a: 1000   # x\nbbb: 22   # y\n"
+        assert text_of(y, data) == "a: '1000' # x\nbbb: 22   # y\n"  # quoted (quote_typed_strings)
         data["a"] = "a long value"
         assert text_of(y, data) == "a: a long value # x\nbbb: 22   # y\n"
 
@@ -374,7 +374,7 @@ class TestEdits:
         y = rt()
         data = y.load("a: 1   # x\n")
         data["b"] = "2"
-        assert text_of(y, data) == "a: 1   # x\nb: 2\n"
+        assert text_of(y, data) == "a: 1   # x\nb: '2'\n"
 
     def test_deleted_key_takes_its_comments(self):
         y = rt()
@@ -439,7 +439,7 @@ class TestEdits:
         y = rt()
         data = y.load("# head\na: 1   # x\n")
         assert text_of(y, copy.deepcopy(data)) == "# head\na: 1   # x\n"
-        assert text_of(y, dict(data)) == "a: 1\n"
+        assert text_of(y, dict(data)) == "a: '1'\n"  # a plain copy: written by the settings
         nested = y.load(UNCHANGED[0])
         assert text_of(y, copy.deepcopy(nested)) == UNCHANGED[0]
 
@@ -452,7 +452,7 @@ class TestMethods:
         data = y.load("a: 1\nc: 3\n")
         data.insert(1, "b", "2", comment="the b")
         assert list(data) == ["a", "b", "c"]
-        assert text_of(y, data) == "a: 1\nb: 2  # the b\nc: 3\n"
+        assert text_of(y, data) == "a: 1\nb: '2'  # the b\nc: 3\n"
 
     def test_add_eol_comment(self):
         y = rt()
