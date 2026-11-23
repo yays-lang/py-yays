@@ -25,8 +25,9 @@ A minor release (`X.Y.0`, or a pre-release such as `0.2.0b1`):
 1. In a topic that lands on `develop` by the landing cycle, set `__version__`
    in `yays/__init__.py` to the release's version, written as PEP 440 writes it
    (`0.2.0`, `0.2.0b1`).
-2. The owner fast-forwards `main` to that commit of `develop`, makes
-   `release/X.Y` there, and pushes both upstream.
+2. The owner fast-forwards `main` to that commit of `develop` and pushes it
+   upstream. For `X.Y.0` the owner also makes `release/X.Y` there and pushes
+   it; a pre-release gets no maintenance branch.
 3. The owner tags that commit with the same version, with no leading `v`, and
    pushes the tag upstream: `git tag 0.2.0 && git push upstream 0.2.0`.
 4. The `Release` workflow tests, builds, checks and publishes it.
@@ -36,8 +37,10 @@ A minor release (`X.Y.0`, or a pre-release such as `0.2.0b1`):
 A patch release (`X.Y.Z`): the fix lands on `develop` and is copied with
 `git cherry-pick -x` to `release/X.Y` (`yays-project/DEVELOPMENT.md`,
 "Releases"); a commit on `release/X.Y` sets `__version__` to `X.Y.Z`; the owner
-tags that commit and pushes the branch and the tag upstream. `develop` keeps its
-own development version.
+tags that commit and pushes the branch and the tag upstream. When the newest
+`release/*` branch was patched, the owner also fast-forwards `main` to it, and
+the branch is merged back into `develop` by the landing cycle; the merge
+conflicts on `__version__`, and keeps `develop`'s development version.
 
 A tag that is not on `main` or a `release/*` branch, that fails the tests, or
 that differs from `__version__`, fails the workflow before anything is
