@@ -86,6 +86,9 @@ class Entry:
     key_token: str | None = None
     value_token: str | None = None
     value_style: str | None = None
+    #: A flow collection value: whether every mapping in it had its keys in
+    #: order, for a set ``sort_keys`` (API.md, "Settings that win").
+    in_order: bool = True
     #: A method changed its comments.
     dirty: bool = False
     #: The collection it held when loaded: a collection is written back only
@@ -109,6 +112,10 @@ class Document:
     tail: int
     #: A snapshot of the whole data as loaded.
     original: object = None
+    #: The root as an entry (its style and text), for a scalar or flow root.
+    root: Entry | None = None
+    #: Where the root's text starts and ends: line, column, end line, end column.
+    region: tuple[int, int, int, int] = (0, 0, 0, -1)
 
 
 @dataclass

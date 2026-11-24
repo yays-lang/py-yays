@@ -295,7 +295,7 @@ class _YaysEmitter:
             return all(item is None or isinstance(item, str) for item in items)
         return bool(style)
 
-    def flow(self, value: Tree, head: str, base: int) -> list[str]:
+    def flow(self, value: Tree, head: str, base: int, keep_text: bool = False) -> list[str]:
         """Write ``value`` in flow style after ``head`` (the start of its first line),
         as lines, wrapped at the width as PyYAML wraps them (DESIGN.md, "Flow
         collections wrap at `width`"). ``base`` is the indentation of the enclosing
@@ -308,26 +308,56 @@ class _YaysEmitter:
                 return True
             return False
 
-        def write(node: Tree, indent: int) -> None:
+        def write(node: Tree, indent: int, keep: bool, token: str | None) -> None:
             if isinstance(node, (dict, list)) and node:
                 inner = indent + self.step
                 lines[-1] += "{" if isinstance(node, dict) else "["
                 items = node.items() if isinstance(node, dict) else enumerate(node)
+                _, entries = self.formats.get(id(node), (None, {})) if keep else (None, {})
                 for index, (key, item) in enumerate(items):
                     if index:
                         lines[-1] += ","
                     if not entry_break(inner) and index:
                         lines[-1] += " "
+                    found = (
+                        (
+                            entries.get(key)
+                            if isinstance(node, dict)
+                            else (entries[key] if key < len(entries) else None)
+                        )
+                        if keep
+                        else None
+                    )
+                    entry, value_same = (found[0], found[2]) if found else (None, False)
                     if isinstance(node, dict):
-                        lines[-1] += f"{self.key(key, True)}: "
-                    write(item, inner)
+                        key_text = (
+                            entry.key_token
+                            if value_same
+                            and entry is not None
+                            and entry.key_token
+                            and self.key_fits(entry, key)
+                            else self.key(key, True)
+                        )
+                        lines[-1] += f"{key_text}: "
+                    # An unchanged scalar keeps its text where no setting governs it.
+                    kept = (
+                        entry.value_token
+                        if value_same
+                        and entry is not None
+                        and not isinstance(item, (dict, list))
+                        and self.fits(entry, item)
+                        else None
+                    )
+                    write(item, inner, value_same, kept)
                 lines[-1] += "}" if isinstance(node, dict) else "]"
             elif isinstance(node, (dict, list)):
                 lines[-1] += "{}" if isinstance(node, dict) else "[]"
+            elif token is not None:
+                lines[-1] += token
             else:
                 lines[-1] += self.scalar(node, flow=True)
 
-        write(value, base)
+        write(value, base, keep_text, None)
         return lines
 
     # -- comments (round-trip mode) -------------------------------------------------
@@ -403,7 +433,7 @@ class _YaysEmitter:
             out.append(f"{prefix} {head}")
             self.block_lines(head, lines, out, n + self.map_indent)
         elif not value or self.use_flow(value):
-            out.extend(self.flow(value, f"{prefix} ", n))
+            out.extend(self.flow(value, f"{prefix} ", n, keep_text))
         elif isinstance(value, dict):
             out.append(prefix)
             self.mapping(value, n + self.map_indent, out, keep_text=keep_text)
@@ -436,7 +466,7 @@ class _YaysEmitter:
             out.append(f"{inline}{head}")
             self.block_lines(head, lines, out, col)
         elif not value or self.use_flow(value):
-            out.extend(self.flow(value, inline, dash))
+            out.extend(self.flow(value, inline, dash, keep_text))
         elif entry is not None and entry.eol is not None:
             # The '-' keeps its own comment: the collection goes below it.
             out.append(prefix)
@@ -498,7 +528,6 @@ class _YaysEmitter:
         """Whether the settings the program set leave an unchanged entry's lines as
         they are (API.md, "Settings that win")."""
         span, explicit = entry.source, self.explicit
-        assert span is not None and self.doc is not None
         if isinstance(value, (dict, list)) and value and entry.value_style == "block":
             # A block collection is judged entry by entry when a setting could
             # change something inside it.
@@ -509,7 +538,8 @@ class _YaysEmitter:
                 "default_style",
                 "sort_keys",
             }
-        if "width" in explicit and entry.value_style in ("flow", ">"):
+        if "width" in explicit and entry.value_style in ("flow", ">") and span is not None:
+            assert self.doc is not None
             longest = max(len(line.rstrip("\r\n")) for line in self.doc.raw[span.key : span.stop])
             if longest > self.width:
                 return False
@@ -523,9 +553,43 @@ class _YaysEmitter:
                 return False
         if "default_style" in explicit and self.options.default_style is not None:
             style = self.options.default_style
-            if isinstance(value, str) and entry.value_style != style and self.holds(value):
+            # A scalar string type keeps its own style (API.md, "Round-trip mode").
+            if type(value) is str and entry.value_style != style and self.holds(value):
                 return False
+            if entry.value_style == "flow" and self.restyled(value):
+                return False
+        if "sort_keys" in explicit and entry.value_style == "flow" and not entry.in_order:
+            return False
         return True
+
+    def restyled(self, value: Tree) -> bool:
+        """Whether a set ``default_style`` changes a key or scalar in a loaded flow
+        collection: one not in that style, which the style can hold."""
+        if not isinstance(value, (dict, list)):
+            return False
+        _, entries = self.formats.get(id(value), (None, {}))
+        if isinstance(value, dict):
+            pairs = [(key, item, entries.get(key)) for key, item in value.items()]
+        else:
+            pairs = [
+                (None, item, entries[i] if i < len(entries) else None)
+                for i, item in enumerate(value)
+            ]
+        for key, item, found in pairs:
+            entry = found[0] if found else None
+            if entry is None:
+                return True
+            if key is not None and not self.key_fits(entry, key):
+                return True
+            if (
+                type(item) is str
+                and entry.value_style != self.options.default_style
+                and self.holds(item)
+            ):
+                return True
+            if self.restyled(item):
+                return True
+        return False
 
     def key_fits(self, entry: Entry, key: str) -> bool:
         """Whether a set ``default_style`` leaves a key as written: it does where
@@ -670,7 +734,7 @@ class _YaysEmitter:
                 out,
                 entry,
                 token,
-                keep_text=keep,
+                keep_text=tokens and value_same,
             )
             if entry is not None and entry.eol is not None:
                 previous = self.add_eol(out, start, entry.eol, col, previous)
@@ -747,39 +811,120 @@ class _YaysEmitter:
             token = entry.value_token if keep and entry is not None else None
             prefix = f"{lead if lead is not None else ' ' * base}{' ' * (dash - base)}-"
             start = len(out)
-            self.item(item, dash, col, prefix, out, entry, token, keep_text=keep)
+            self.item(item, dash, col, prefix, out, entry, token, keep_text=tokens and value_same)
             if entry is not None and entry.eol is not None:
                 previous = self.add_eol(out, start, entry.eol, dash, previous)
         self.end(fmt, raw_ok, root, dash, out)
 
     def document(self, tree: Tree) -> str:
         doc = self.doc
-        if doc is not None and isinstance(tree, (dict, list)):
-            found = self.formats.get(id(tree))
-            fmt = found[0] if found else None
-            if self.doc_same and not self.explicit:
+        keep = doc is not None and self.doc_same
+        if doc is not None:
+            if keep and not self.explicit:
                 return ("\ufeff" if doc.bom else "") + "".join(doc.raw)
-            if fmt is not None and fmt.column is not None and not fmt.dirty and tree:
+            found = self.formats.get(id(tree)) if isinstance(tree, (dict, list)) else None
+            fmt = found[0] if found else None
+            if (
+                isinstance(tree, (dict, list))
+                and tree
+                and fmt is not None
+                and fmt.column is not None
+                and not fmt.dirty
+                and not ("default_flow_style" in self.explicit and self.wants_flow(tree))
+            ):
                 return self.write_back(tree, doc, fmt)
-        out: list[str] = []
+            root = doc.root
+            if keep and root is not None and root.value_style != "block":
+                if self.fits(root, tree):
+                    # An unchanged scalar or flow root that no setting governs.
+                    return self.join(self.marked([_Raw(line) for line in doc.raw], doc), doc)
+                # A setting rewrites it: in place, keeping the lines around it.
+                new = self.written(tree, keep)
+                block = (
+                    bool(tree) and not self.use_flow(tree)
+                    if isinstance(tree, (dict, list))
+                    else new[0][:1] in ("|", ">")
+                )
+                return self.join(self.marked(self.splice(doc, new, block), doc), doc)
+        out = self.written(tree, keep)
+        if doc is not None:
+            return self.join(self.marked(out, doc), doc)
         if self.options.explicit_start:
-            out.append("---")
+            out.insert(0, "---")
+        if self.options.explicit_end:
+            out.append("...")
+        return "\n".join(out) + "\n"
+
+    def written(self, tree: Tree, keep: bool) -> list[str]:
+        """The root's lines as the settings write it; ``keep``: unchanged, so its
+        scalars keep their text where no setting governs them."""
+        out: list[str] = []
         if isinstance(tree, (dict, list)):
             if not tree or self.use_flow(tree):
-                out.extend(self.flow(tree, "", 0))
+                out.extend(self.flow(tree, "", 0, keep))
             elif isinstance(tree, dict):
-                self.mapping(tree, 0, out)
+                self.mapping(tree, 0, out, keep_text=keep)
             else:
-                self.sequence(tree, 0, out)
+                self.sequence(tree, 0, out, keep_text=keep)
         else:
             head, lines = self.block_scalar_or_inline(tree, -1, self.map_indent)
             out.append(head)
             out.extend(lines)
-        if self.options.explicit_end:
-            out.append("...")
-        if doc is not None:
-            return self.join(out, doc)
-        return "\n".join(out) + "\n"
+        return out
+
+    def splice(self, doc: Document, new: list[str], block: bool) -> list[str]:
+        """The document's lines with the root's text replaced by ``new``: what
+        precedes it on its first line and follows it on its last are kept, on
+        lines of their own if ``new`` is a block (API.md, "Settings that win")."""
+        line, column, end_line, end_column = doc.region
+        raw = doc.raw
+        header_comment = ""
+        if doc.root is not None and doc.root.value_style in ("|", ">"):
+            # A block scalar's header line: its comment stays on the new header.
+            header = raw[line].rstrip("\r\n")
+            hash_at = header.find("#", column)
+            if hash_at >= 0:
+                header_comment = header[hash_at:]
+                new = [new[0].ljust(hash_at - column - 1) + " " + header_comment, *new[1:]]
+        before = raw[line][:column]
+        after = raw[end_line].rstrip("\r\n")[end_column:] if end_column >= 0 else ""
+        middle: list[str]
+        if block or before.strip():
+            middle = [before.rstrip()] if before.strip() else []
+            if after.strip() and not header_comment:
+                middle.append(after.strip())  # the comment that followed it
+            middle.extend(new)
+        else:
+            middle = [before + new[0], *new[1:]]
+            middle[-1] += after
+        out: list[str] = [_Raw(text) for text in raw[:line]]
+        out.extend(middle)
+        out.extend(_Raw(text) for text in raw[end_line + 1 :])
+        return out
+
+    def marked(self, out: list[str], doc: Document) -> list[str]:
+        """The document markers: as read, unless ``explicit_start`` or
+        ``explicit_end`` is set, which adds the marker line or removes it with any
+        comment on it (API.md, "Settings that win")."""
+        for name, marker, at_start in (
+            ("explicit_start", "---", True),
+            ("explicit_end", "...", False),
+        ):
+            read = any(is_marker(line.rstrip("\r\n"), marker) for line in doc.raw)
+            want = getattr(self.options, name) if name in self.explicit else read
+            found = [
+                index
+                for index, line in enumerate(out)
+                if isinstance(line, _Raw) and is_marker(line.rstrip("\r\n"), marker)
+            ]
+            if want and not found:
+                if at_start:
+                    out.insert(0, marker)
+                else:
+                    out.append(marker)
+            elif not want and found:
+                out = [line for index, line in enumerate(out) if index not in found]
+        return out
 
     def write_back(self, tree: dict | list, doc: Document, fmt: Format) -> str:
         """A loaded root block collection: its head and tail lines as read, its
@@ -788,25 +933,13 @@ class _YaysEmitter:
         tail = [_Raw(line) for line in doc.raw[doc.tail :]]
         if fmt.start_dirty:
             head = [line for line in head if is_marker(line.rstrip("\r\n"), "---")]
-        if "explicit_start" in self.explicit:
-            marked = [line for line in head if is_marker(line.rstrip("\r\n"), "---")]
-            if self.options.explicit_start and not marked:
-                head.insert(0, "---")  # type: ignore[arg-type]
-            elif not self.options.explicit_start:
-                head = [line for line in head if line not in marked]
-        if "explicit_end" in self.explicit:
-            marked = [line for line in tail if is_marker(line.rstrip("\r\n"), "...")]
-            if self.options.explicit_end and not marked:
-                tail.append("...")  # type: ignore[arg-type]
-            elif not self.options.explicit_end:
-                tail = [line for line in tail if line not in marked]
         out: list[str] = list(head)
         if isinstance(tree, dict):
             self.mapping(tree, 0, out, raw_ok=True, root=True)
         else:
             self.sequence(tree, 0, out, raw_ok=True, root=True)
         out.extend(tail)
-        return self.join(out, doc)
+        return self.join(self.marked(out, doc), doc)
 
     def join(self, out: list[str], doc: Document) -> str:
         """The lines with their line breaks: a line written back keeps its own, a

@@ -186,7 +186,7 @@ def _kept(
     for line": same value and types, no comment or style changed by a method),
     whether its value alone is, and whether it holds the collection it was loaded
     with (so it is still where it was read)."""
-    if entry is None or entry.source is None:
+    if entry is None or entry.original is None:  # not loaded
         return entry, False, False, False
     in_place = not isinstance(item, (dict, list)) or item is entry.loaded
     value_same = in_place and snapshot(item, memo) == entry.original and not _restyled(item)

@@ -111,6 +111,14 @@ class _Builder:
         document = Document(raw, self.source.bom, newline, 0, len(raw))
         memo = self.memo
         document.original = snapshot(data, memo)
+        document.root = Entry(original=document.original, loaded=data)
+        end_line, end_column = root.end_line, root.end_column
+        if isinstance(root, ScalarNode) and root.style in ("|", ">"):
+            self.mark_body(root)
+            end_line, end_column = self.block_last[id(root)][0], -1
+        document.root.source = Span(root.line, root.line, end_line + 1, None)
+        document.region = (root.line, root.column, end_line, end_column)
+        self.describe(document.root, root)
         if isinstance(data, (CommentedMap, CommentedSeq)):
             data.yays_format.document = document
             if not _is_flow(root):
@@ -205,6 +213,8 @@ class _Builder:
                 seq.yays_entries.append(entry)
                 if not node.flow:
                     self.anchor(node.item_lines[index], node.column, depth, entry, seq, node, item)
+                else:
+                    self.describe(entry, item)
             return seq
         assert isinstance(node, MappingNode)
         mapping = CommentedMap()
@@ -234,6 +244,8 @@ class _Builder:
                     value_node,
                     key_node,
                 )
+            else:
+                self.describe(entry, value_node, key_node)
         return mapping
 
     def token(self, node: Node) -> str | None:
@@ -241,6 +253,20 @@ class _Builder:
         if node.end_line != node.line or node.end_column < 0:
             return None
         return self.lines[node.line][node.column : node.end_column]
+
+    def describe(self, entry: Entry, value: Node, key: ScalarNode | None = None) -> None:
+        """Record how an entry's key and value were written."""
+        if key is not None:
+            entry.key_token = self.token(key)
+        if isinstance(value, ScalarNode):
+            entry.value_style = value.style
+            if value.style not in ("|", ">", ""):
+                entry.value_token = self.token(value)
+        else:
+            entry.value_style = "flow" if _is_flow(value) else "block"
+            if _is_flow(value):
+                entry.value_token = self.token(value)
+                entry.in_order = _in_order(value)
 
     def anchor(
         self,
@@ -253,16 +279,7 @@ class _Builder:
         value: Node,
         key: ScalarNode | None = None,
     ) -> None:
-        if key is not None:
-            entry.key_token = self.token(key)
-        if isinstance(value, ScalarNode):
-            entry.value_style = value.style
-            if value.style not in ("|", ">", ""):
-                entry.value_token = self.token(value)
-        else:
-            entry.value_style = "flow" if _is_flow(value) else "block"
-            if _is_flow(value):
-                entry.value_token = self.token(value)
+        self.describe(entry, value, key)
         simple = isinstance(value, ScalarNode) and value.style not in ("|", ">", "")
         simple = simple or _is_flow(value)
         below = simple and value.line > line
@@ -450,6 +467,16 @@ class _Builder:
 
 def _is_flow(node: Node) -> bool:
     return isinstance(node, (MappingNode, SequenceNode)) and node.flow
+
+
+def _in_order(node: Node) -> bool:
+    """Whether every mapping in a collection has its keys in order."""
+    if isinstance(node, MappingNode):
+        keys = [key.value for key, _ in node.pairs]
+        return keys == sorted(keys) and all(_in_order(value) for _, value in node.pairs)
+    if isinstance(node, SequenceNode):
+        return all(_in_order(item) for item in node.items)
+    return True
 
 
 def _null(node: Node) -> str | None:

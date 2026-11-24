@@ -250,22 +250,24 @@ class YAML:
         """Dump in round-trip mode, writing back what the program did not change;
         log when settings the program set change it (API.md, "Settings that win")."""
         root = self._scalar_root
-        if root is not None and data is root[0] and options.emit.mode == "yays":
-            document = root[1]
-            if not self._explicit:
-                return ("\ufeff" if document.bom else "") + "".join(document.raw)
-        explicit = frozenset(self._explicit) if options.emit.mode == "yays" else frozenset()
-        text = core.dump(data, _with_explicit(options, explicit), roundtrip=True)
+        yays_mode = options.emit.mode == "yays"
+        document = root[1] if root is not None and data is root[0] and yays_mode else None
+        explicit = frozenset(self._explicit) if yays_mode else frozenset()
+
+        def write(names: frozenset[str]) -> str:
+            return core.dump(
+                data, _with_explicit(options, names), roundtrip=True, document=document
+            )
+
+        text = write(explicit)
         # The record costs a dump with no settings and one per setting set, so it
         # is worked out only when it would be logged.
-        if explicit and _loaded(data) and logger.isEnabledFor(logging.INFO):
-            plain = core.dump(data, _with_explicit(options, frozenset()), roundtrip=True)
+        loaded = document is not None or _loaded(data)
+        if explicit and loaded and logger.isEnabledFor(logging.INFO):
+            plain = write(frozenset())
             if plain != text:
                 names = sorted(
-                    name
-                    for name in explicit
-                    if core.dump(data, _with_explicit(options, frozenset({name})), roundtrip=True)
-                    != plain
+                    name for name in explicit if write(frozenset({name})) != plain
                 ) or sorted(explicit)  # only together: name them all
                 logger.info(
                     "the settings %s reformatted the document",
