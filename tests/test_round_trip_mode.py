@@ -109,6 +109,7 @@ class TestTypes:
         assert type(data) is dict and type(data["a"]) is str and type(data["l"]) is list
 
     def test_allow_unicode_and_quote_typed_strings_defaults(self):
+        # API.md, "Round-trip mode"; quoting on by default there: SPEC §12.5 rule 4.
         assert yays.YAML().allow_unicode is True
         assert yays.YAML(typ="safe").allow_unicode is False
         assert yays.YAML().quote_typed_strings is True
@@ -142,7 +143,7 @@ class TestUnchanged:
     """API.md, "Round-trip mode", "Line for line"."""
 
     @pytest.mark.parametrize("text", UNCHANGED)
-    def test_byte_for_byte(self, text):
+    def test_line_for_line(self, text):
         # API.md, "Line for line".
         assert again(text) == text
 

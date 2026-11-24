@@ -313,7 +313,8 @@ class TestSettings:
         )
         assert (y.map_indent, y.sequence_indent, y.sequence_dash_offset) == (None, None, 0)
         assert (y.allow_duplicate_keys, y.version) == (False, None)
-        # quote_typed_strings is on in round-trip mode (API.md, "Round-trip mode").
+        # quote_typed_strings is on in round-trip mode (API.md, "Round-trip mode";
+        # SPEC §12.5 rule 4 allows it for a write-back).
         assert (y.mode, y.quote_typed_strings, y.allow_surrogate_pairs, y.sort_keys) == (
             "yays",
             True,
