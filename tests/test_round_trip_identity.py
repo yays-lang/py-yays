@@ -469,6 +469,86 @@ class TestSettingsThatWin:
             assert text_of(y, data) == expected
         assert reformatted(caplog) == []
 
+    @pytest.mark.parametrize(
+        ("text", "name", "value", "expected", "logged"),
+        [
+            # Settings that match the document: it comes back as read, unlogged.
+            ("{a: 1,   b: 2}  # c\n", "width", 4096, None, []),
+            ("{a: 1,   b: [x]}  # c\n", "explicit_start", False, None, []),
+            ('"x"  # c\n', "width", 4096, None, []),
+            ("# h\n>  # c\n  one two\n\n# t\n", "width", 80, None, []),
+            # Settings that differ: only what they govern changes, in place.
+            ('"x"  # c\n', "default_style", "'", "'x'  # c\n", ["default_style"]),
+            ('"x"  # c\n', "explicit_start", True, '---\n"x"  # c\n', ["explicit_start"]),
+            (
+                "---\n{a: 1,   b: [x]}  # c\n",
+                "explicit_start",
+                False,
+                "{a: 1,   b: [x]}  # c\n",
+                ["explicit_start"],
+            ),
+            ("{c: 1, b: 2}  # c\r\n", "sort_keys", True, "{b: 2, c: 1}  # c\r\n", ["sort_keys"]),
+            (
+                "# h\n{a: 1,   b: [x]}  # c\n# t\n",
+                "default_flow_style",
+                False,
+                "# h\n# c\na: 1\nb:\n- x\n# t\n",
+                ["default_flow_style"],
+            ),
+            (
+                "# h\n>  # c\n  one two three four\n\n# t\n",
+                "width",
+                8,
+                "# h\n>  # c\n  one two\n  three four\n\n# t\n",
+                ["width"],
+            ),
+        ],
+    )
+    def test_scalar_and_flow_roots(self, text, name, value, expected, logged, caplog):
+        # API.md, "Settings that win": a scalar or flow root is judged like an
+        # entry; one a setting rewrites keeps the lines around it and its comment.
+        y = yays.YAML()
+        setattr(y, name, value)
+        with caplog.at_level(logging.INFO, logger="yays"):
+            assert text_of(y, y.load(text)) == (text if expected is None else expected)
+        assert reformatted(caplog) == ([logged] if logged else [])
+
+    @pytest.mark.parametrize(
+        ("text", "name", "value", "expected"),
+        [
+            # default_style reaches into flow collections; a null keeps its spelling.
+            ("a: {b: ~, c: 1}\n", "default_style", "'", "'a': {'b': ~, 'c': '1'}\n"),
+            ("'a': [~,   x]\n", "default_style", "'", "'a': [~, 'x']\n"),
+            # sort_keys reorders a flow mapping.
+            ("a: {c: 1,   b: 2}\n", "sort_keys", True, "a: {b: 2, c: 1}\n"),
+            # A restyled or rewrapped collection keeps its scalars as written.
+            (
+                "a: {b: 1,   c: [x, 2]}\nd: 3\n",
+                "default_flow_style",
+                False,
+                "a:\n  b: 1\n  c:\n  - x\n  - 2\nd: 3\n",
+            ),
+            ("a: [one, 1, three, four]\n", "width", 12, "a: [one, 1, three,\n  four]\n"),
+            ("a: 1\nb: 2\n", "default_flow_style", True, "{a: 1, b: 2}\n"),
+        ],
+    )
+    def test_settings_inside_collections(self, text, name, value, expected, caplog):
+        # API.md, "Settings that win": a setting changes only what it governs.
+        y = yays.YAML()
+        setattr(y, name, value)
+        with caplog.at_level(logging.INFO, logger="yays"):
+            assert text_of(y, y.load(text)) == expected
+        assert reformatted(caplog) == [[name]]
+
+    def test_scalar_string_types_keep_their_style(self, caplog):
+        # API.md, "Settings that win": the default_style row.
+        y = yays.YAML()
+        y.default_style = '"'
+        text = "a: |\n  x\n"
+        with caplog.at_level(logging.INFO, logger="yays"):
+            assert text_of(y, y.load("|\n  x\n")) == "|\n  x\n"
+            assert text_of(y, y.load(text)) == '"a": |\n  x\n'
+
     def test_json_mode_writes_json(self):
         # API.md, "Settings that win": json mode; SPEC §12.4 rule 3, §12.6.
         y = yays.YAML()
