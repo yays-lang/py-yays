@@ -290,6 +290,14 @@ class TestEdits:
         data.append("z")
         assert text_of(y, data) == "-   x\n-   y\n-   z\n"
 
+    def test_only_the_last_document_loaded_is_written_back(self):
+        # API.md, "Line for line": a value dumped on its own is written by the
+        # settings, and a null root loaded before is no longer the root.
+        y = yays.YAML()
+        y.load("# only\n~\n")
+        y.load("a: 1\n")
+        assert text_of(y, None) == "null\n"
+
     def test_changed_scalar_root(self):
         # API.md, "Line for line": a scalar root too.
         y = yays.YAML()
