@@ -471,8 +471,9 @@ Not kept when the entry or the document is written by the settings, as in
 ruamel.yaml: a comment after a key or `-` whose scalar or flow value is on the
 next line, and the comment lines between them (the value is written on the
 key's line); comments inside a flow collection, and in the head or tail of a
-document whose root is a flow collection or a scalar; comments on the `---` and
-`...` lines.
+document whose root is a flow collection or a scalar the program changed;
+comments on the `---` and `...` lines. (An unchanged root that a setting
+rewrites keeps the lines around it: see "Settings that win".)
 
 **Styles kept**: each collection's flow or block style; each block scalar's
 style (`|` or `>`), and for a folded scalar the places its lines were folded,
@@ -535,7 +536,11 @@ where the document differs from it:
 A setting changes only what it governs. An entry it re-indents keeps the rest
 as written: its scalars and keys with their quotes and escapes, its block
 scalars (their lines moved with it), its flow collections, and its comments at
-their columns relative to it.
+their columns relative to it. A collection it restyles or wraps keeps its
+scalars and keys as written, where no setting governs them. A scalar or flow
+root it rewrites is rewritten in place: the lines before and after it are kept,
+and so is the comment after it, on its line, or, when the root becomes a block
+collection, on a line of its own before it.
 
 When settings change lines the program did not change, one INFO record on the
 `yays` logger says so, with `record.reformatted` the sorted list of the settings
