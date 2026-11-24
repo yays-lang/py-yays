@@ -197,7 +197,8 @@ class TestDump:
 
     def test_rt_writes_as_safe_dump(self):
         data = {"a": [1, 2.5, True, None], "b": {"c": "d"}, "e": "x\ny\n"}
-        assert ours(data) == dump(data)
+        # Round-trip mode quotes typed-looking strings and writes non-ASCII as is.
+        assert ours(data) == dump(data, quote_typed_strings=True, allow_unicode=True)
 
     def test_text_binary_and_path(self, tmp_path):
         y = yays.YAML()
@@ -312,9 +313,11 @@ class TestSettings:
         )
         assert (y.map_indent, y.sequence_indent, y.sequence_dash_offset) == (None, None, 0)
         assert (y.allow_duplicate_keys, y.version) == (False, None)
+        # quote_typed_strings is on in round-trip mode (API.md, "Round-trip mode";
+        # SPEC §12.5 rule 4 allows it for a write-back).
         assert (y.mode, y.quote_typed_strings, y.allow_surrogate_pairs, y.sort_keys) == (
             "yays",
-            False,
+            True,
             True,
             False,
         )
@@ -337,7 +340,9 @@ class TestSettings:
     def test_settings_as_safe_dump_keywords(self, settings):
         data = {"z": ["8080", "w" * 12, "é", None], "a": {"b": "true"}, "m": "x\ny"}
         y = yays.YAML()
-        y.allow_unicode = False  # safe_dump's default; round-trip mode's is True
+        # safe_dump's defaults; round-trip mode's are True.
+        y.allow_unicode = False
+        y.quote_typed_strings = False
         keywords = dict(settings)
         for name, value in settings.items():
             if name == "indent":

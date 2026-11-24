@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import sys
 
-from .comments import CommentedMap, CommentedSeq
+from .comments import CommentedMap, CommentedSeq, Entry, snapshot
 from .error import RepresenterError
 from .parser import MAX_DEPTH
 from .reporting import Cast, Reporter, format_path
@@ -101,7 +101,13 @@ def represent(
                     for index, item in enumerate(value)  # type: ignore[arg-type]
                 ]
                 if roundtrip and isinstance(value, CommentedSeq):
-                    formats[id(result)] = (value.yays_format, value._sync())  # type: ignore[index]
+                    formats[id(result)] = (  # type: ignore[index]
+                        value.yays_format,
+                        [
+                            _kept(entry, item, memo)
+                            for entry, item in zip(value._sync(), value, strict=True)
+                        ],
+                    )
                 return result
             finally:
                 active.discard(id(value))
@@ -145,8 +151,43 @@ def represent(
             kept = value.yays_entries
             formats[id(result)] = (  # type: ignore[index]
                 value.yays_format,
-                {text: kept[key] for text, key, _ in entries if key in kept},
+                {text: _kept(kept[key], item, memo) for text, key, item in entries if key in kept},
             )
         return result
 
-    return walk(data, (), 0)
+    memo: dict[int, object] = {}
+    tree = walk(data, (), 0)
+    if roundtrip and isinstance(data, (CommentedMap, CommentedSeq)):
+        document = data.yays_format.document
+        if document is not None:
+            same = snapshot(data, memo) == document.original and not _restyled(data)
+            formats[0] = (document, same)  # type: ignore[index]
+    return tree
+
+
+def _restyled(value: object) -> bool:
+    """Whether ``fa`` or a method changed a style or a comment anywhere in it."""
+    if isinstance(value, (CommentedMap, CommentedSeq)):
+        fmt = value.yays_format
+        if fmt.dirty or fmt.start_dirty:
+            return True
+        entries = value.yays_entries.values() if isinstance(value, CommentedMap) else value._sync()
+        if any(entry is not None and entry.dirty for entry in entries):
+            return True
+        items = value.values() if isinstance(value, CommentedMap) else value
+        return any(_restyled(item) for item in items)
+    return False
+
+
+def _kept(
+    entry: Entry | None, item: object, memo: dict[int, object]
+) -> tuple[Entry | None, bool, bool, bool]:
+    """An entry with whether it is unchanged since it was loaded (API.md, "Line
+    for line": same value and types, no comment or style changed by a method),
+    whether its value alone is, and whether it holds the collection it was loaded
+    with (so it is still where it was read)."""
+    if entry is None or entry.original is None:  # not loaded
+        return entry, False, False, False
+    in_place = not isinstance(item, (dict, list)) or item is entry.loaded
+    value_same = in_place and snapshot(item, memo) == entry.original and not _restyled(item)
+    return entry, value_same and not entry.dirty, value_same, in_place

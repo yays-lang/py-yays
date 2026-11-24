@@ -28,6 +28,8 @@ class Source:
     lines: list[str]
     #: The index in ``text`` where each line starts, plus one past the end.
     offsets: list[int]
+    #: Whether the input began with a byte order mark (removed from ``text``).
+    bom: bool = False
 
     def mark(self, line: int, column: int) -> Mark:
         if line >= len(self.lines):
@@ -100,7 +102,8 @@ def read(stream: object) -> Source:
         )
 
     text = _decode(data, name) if isinstance(data, bytes) else data
-    if text.startswith("\U0000feff"):
+    bom = text.startswith("\U0000feff")
+    if bom:
         text = text[1:]
 
     bad = NOT_ALLOWED_RAW.search(text)
@@ -146,4 +149,4 @@ def read(stream: object) -> Source:
         offset += len(piece) + 1
         lines.append(piece[:-1] if piece.endswith("\r") else piece)
     offsets.append(len(text))
-    return Source(name, text, lines, offsets)
+    return Source(name, text, lines, offsets, bom)

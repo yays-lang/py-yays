@@ -101,6 +101,7 @@ def dump_options(
     mode: str = "yays",
     quote_typed_strings: bool = False,
     layout: tuple[int, int, int] | None = None,
+    explicit: frozenset[str] = frozenset(),
 ) -> DumpOptions:
     """Check PyYAML's dump keywords and py-yays's own; raise ValueError for
     values YAYS cannot honor."""
@@ -142,16 +143,22 @@ def dump_options(
             explicit_end=bool(explicit_end),
             width=width if width is not None else 80,
             layout=layout if mode == "yays" else None,
+            explicit=explicit,
         ),
         encoding,
         bool(sort_keys),
     )
 
 
-def dump(data: object, options: DumpOptions, roundtrip: bool = False) -> str:
+def dump(
+    data: object, options: DumpOptions, roundtrip: bool = False, document: object = None
+) -> str:
     """Dump ``data`` as one YAYS document and return the text. ``roundtrip``
-    (``YAML().dump``) also writes the comments and styles of the commented types."""
+    (``YAML().dump``) also writes the comments and styles of the commented types;
+    ``document`` is the one an unchanged scalar root was loaded from."""
     reporter = Reporter()
     formats: dict[int, tuple[object, object]] | None = {} if roundtrip else None
     tree = represent(data, reporter, options.sort_keys, formats)
+    if formats is not None and document is not None:
+        formats[0] = (document, True)
     return emit(tree, options.emit, formats)  # type: ignore[arg-type]

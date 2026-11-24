@@ -108,9 +108,12 @@ class TestTypes:
         data = yays.YAML(typ=typ).load("# c\na: |\n  t\nl: [x]\n")
         assert type(data) is dict and type(data["a"]) is str and type(data["l"]) is list
 
-    def test_allow_unicode_defaults(self):
+    def test_allow_unicode_and_quote_typed_strings_defaults(self):
+        # API.md, "Round-trip mode"; quoting on by default there: SPEC §12.5 rule 4.
         assert yays.YAML().allow_unicode is True
         assert yays.YAML(typ="safe").allow_unicode is False
+        assert yays.YAML().quote_typed_strings is True
+        assert yays.YAML(typ="safe").quote_typed_strings is False
 
     def test_ruamel_module_names(self):
         from yays.comments import CommentedMap, CommentedSeq
@@ -137,11 +140,11 @@ class TestTypes:
 
 
 class TestUnchanged:
-    """API.md, "Round-trip mode", "Byte for byte"."""
+    """API.md, "Round-trip mode", "Line for line"."""
 
     @pytest.mark.parametrize("text", UNCHANGED)
-    def test_byte_for_byte(self, text):
-        # API.md, "Byte for byte".
+    def test_line_for_line(self, text):
+        # API.md, "Line for line".
         assert again(text) == text
 
     def test_in_a_wider_layout(self):
@@ -161,44 +164,77 @@ class TestUnchanged:
 
 
 class TestRewritten:
-    """API.md, "Round-trip mode", "Byte for byte" (what is rewritten) and "Not kept"."""
+    """API.md, "Round-trip mode", "Line for line": what an unedited document keeps,
+    and what a changed entry does not."""
 
     @pytest.mark.parametrize(
-        ("text", "expected"),
+        "text",
         [
-            # Indentation follows the layout; comment lines keep their relative column.
-            (
-                "a:\n    b: c   # x\n    # before d\n    d: e\n",
-                "a:\n  b: c   # x\n  # before d\n  d: e\n",
-            ),
-            # Spacing around ':' and inside flow collections.
-            ("a:   b\nc: [ x ,y ]\n", "a: b\nc: [x, y]\n"),
-            # Quotes without preserve_quotes; escapes for printable characters.
-            ("a: 'x'\nb: \"\\x41\"\n", "a: x\nb: A\n"),
-            # Markers and trailing spaces.
-            ("---\na: b   \n...\n", "a: b\n"),
-            # A comment after a key whose value is on the next line is not kept.
-            ("a:  # gone\n  [1, 2]  # kept\n", "a: [1, 2]  # kept\n"),
-            ("a:\n  # gone\n  x\n", "a: x\n"),
-            # Comments inside a flow collection are not kept.
-            ("a: [x,  # gone\n  y]\n", "a: [x, y]\n"),
-            # Comments around a scalar root or a flow root are not kept.
-            ("# gone\nx  # gone\n", "x\n"),
-            ("# gone\n{a: b}\n", "{a: b}\n"),
-            ("{a: b}\n# gone\n", "{a: b}\n"),
-            # A tab before a comment is written as spaces to its column.
-            ("a: 1\t# tab\n", "a: 1 # tab\n"),
-            # A byte order mark and CRLF line breaks (SPEC §4).
-            ("\ufeffa: 1   # c\r\nb: 2\r\n", "a: 1   # c\nb: 2\n"),
-            # Comments on the marker lines.
-            ("--- # start\na: b\n... # end\n", "a: b\n"),
-            # An unneeded indentation indicator, and spacing after '-'.
-            ("a: |2\n  x\n", "a: |\n  x\n"),
-            ("-   x\n", "- x\n"),
+            "a:\n    b: c   # x\n    # before d\n    d: e\n",
+            "a:   b\nc: [ x ,y ]\n",
+            "a: 'x'\nb: \"\\x41\"\n",
+            "---\na: b   \n...\n",
+            "a:  # kept\n  [1, 2]  # kept\n",
+            "a:\n  # kept\n  x\n",
+            "a: [x,  # kept\n  y]\n",
+            "# kept\nx  # kept\n",
+            "# kept\n{a: b}\n",
+            "{a: b}\n# kept\n",
+            "a: 1\t# tab\n",
+            "\ufeffa: 1   # c\r\nb: 2\r\n",
+            "--- # start\na: b\n... # end\n",
+            "a: |2\n  x\n",
+            "-   x\n",
+            "a: 1",
         ],
     )
-    def test_rewritten(self, text, expected):
-        assert again(text) == expected
+    def test_unedited_comes_back_line_for_line(self, text):
+        # Everything the earlier model rewrote is now kept while unchanged.
+        y = rt()
+        out = io.StringIO()
+        y.dump(y.load(text), out)
+        assert out.getvalue() == text
+
+    @pytest.mark.parametrize(
+        ("text", "key", "value", "expected"),
+        [
+            # A changed entry keeps its collection's indentation and comments.
+            (
+                "a:\n    b: c   # x\n    # before d\n    d: e\n",
+                ("a", "d"),
+                "E",
+                "a:\n    b: c   # x\n    # before d\n    d: E\n",
+            ),
+            # Spacing and flow layout of a changed entry follow the settings.
+            ("a:   b\nc: [ x ,y ]\n", ("c", 1), "z", "a:   b\nc: [x, z]\n"),
+            # An unchanged neighbour keeps its quotes and escapes.
+            ("a: 'x'\nb: \"\\x41\"\n", ("b",), "B", "a: 'x'\nb: B\n"),
+            # Markers and the text around the entries stay.
+            ("---\na: b   \n...\n", ("a",), "c", "---\na: c\n...\n"),
+            # A changed value on the next line moves up; its key comment goes.
+            ("a:  # gone\n  [x, y]  # kept\n", ("a", 1), "z", "a: [x, z]  # kept\n"),
+            # Comments inside a changed flow collection are not kept.
+            ("a: [x,  # gone\n  y]\n", ("a", 1), "z", "a: [x, z]\n"),
+            # A tab before a changed entry's comment is written as spaces.
+            ("a: 1\t# tab\nb: 2\n", ("a",), "9", "a: '9' # tab\nb: 2\n"),
+            # New lines take the document's line break; the BOM stays.
+            ("\ufeffa: 1   # c\r\nb: 2\r\n", ("b",), "3", "\ufeffa: 1   # c\r\nb: '3'\r\n"),
+            # An unchanged neighbour keeps its unneeded indicator.
+            ("a: |2\n  x\nb: c\n", ("b",), "d", "a: |2\n  x\nb: d\n"),
+            # A changed item keeps the sequence's item column.
+            ("-   x\n-   y\n", (1,), "z", "-   x\n-   z\n"),
+            # A changed typed-looking string keeps quotes (quote_typed_strings).
+            ("v: x\n", ("v",), "3.10", "v: '3.10'\n"),
+        ],
+    )
+    def test_changed_entry(self, text, key, value, expected):
+        y = rt()
+        data = y.load(text)
+        target = data
+        for part in key[:-1]:
+            target = target[part]
+        target[key[-1]] = value
+        assert text_of(y, data) == expected
 
     def test_comment_line_never_left_of_column_zero(self):
         text = "a:\n  b: 1\n# low\n  c: 2\n"
@@ -212,10 +248,15 @@ class TestRewritten:
         data["f"] = "x\n y\n"
         assert text_of(y, data) == "f: |\n  x\n   y\n"  # changed: written literal
 
-    def test_long_flow_is_wrapped(self):
+    def test_changed_long_flow_is_wrapped(self):
         words = ", ".join(f"w{i:02d}" for i in range(30))
-        out = again(f"a: [{words}]\n")
-        assert out.count("\n") > 1 and load(out) == {"a": [f"w{i:02d}" for i in range(30)]}
+        text = f"a: [{words}]\n"
+        assert again(text) == text  # unchanged: one line, as read
+        y = rt()
+        data = y.load(text)
+        data["a"].append("w30")
+        out = text_of(y, data)
+        assert out.count("\n") > 1 and load(out) == {"a": [f"w{i:02d}" for i in range(31)]}
 
     def test_changed_folded_scalar_is_refolded(self):
         y = rt(width=20)
@@ -253,7 +294,7 @@ class TestPlacement:
         y = rt()
         data = y.load("a: 1\n# tail\n")
         data["b"] = "2"
-        assert text_of(y, data) == "a: 1\nb: 2\n# tail\n"
+        assert text_of(y, data) == "a: 1\nb: '2'\n# tail\n"
 
     def test_comment_lines_move_with_their_entry(self):
         # "# about a" is a head comment; a key popped and added again is new.
@@ -261,7 +302,7 @@ class TestPlacement:
         data = y.load("# about a\na: 1\n# about b\nb: 2\n")
         value = data.pop("a")
         data["a"] = value
-        assert text_of(y, data) == "# about a\n# about b\nb: 2\na: 1\n"
+        assert text_of(y, data) == "# about a\n# about b\nb: 2\na: '1'\n"
         data = y.load("x: 0\n# about a\na: 1\nb: 2\n")
         value = data.pop("a")
         assert text_of(y, data) == "x: 0\nb: 2\n"
@@ -286,7 +327,7 @@ class TestPlacement:
         del data["a"]["b"]
         assert text_of(y, data) == "a:\n  x: 0\n  # mid\nd: 2\n"
         data["a"]["y"] = "1"
-        assert text_of(y, data) == "a:\n  x: 0\n  y: 1\n  # mid\nd: 2\n"
+        assert text_of(y, data) == "a:\n  x: 0\n  y: '1'\n  # mid\nd: 2\n"
         deeper = y.load("a:\n  x: 0\n  b:\n    c: 1\n    # deep\nd: 2\n")
         del deeper["a"]["b"]
         assert text_of(y, deeper) == "a:\n  x: 0\nd: 2\n"
@@ -326,7 +367,7 @@ class TestEdits:
         y = rt()
         data = y.load("a: 1      # x\nbbb: 22   # y\n")
         data["a"] = "1000"
-        assert text_of(y, data) == "a: 1000   # x\nbbb: 22   # y\n"
+        assert text_of(y, data) == "a: '1000' # x\nbbb: 22   # y\n"  # quoted (quote_typed_strings)
         data["a"] = "a long value"
         assert text_of(y, data) == "a: a long value # x\nbbb: 22   # y\n"
 
@@ -334,7 +375,7 @@ class TestEdits:
         y = rt()
         data = y.load("a: 1   # x\n")
         data["b"] = "2"
-        assert text_of(y, data) == "a: 1   # x\nb: 2\n"
+        assert text_of(y, data) == "a: 1   # x\nb: '2'\n"
 
     def test_deleted_key_takes_its_comments(self):
         y = rt()
@@ -399,7 +440,7 @@ class TestEdits:
         y = rt()
         data = y.load("# head\na: 1   # x\n")
         assert text_of(y, copy.deepcopy(data)) == "# head\na: 1   # x\n"
-        assert text_of(y, dict(data)) == "a: 1\n"
+        assert text_of(y, dict(data)) == "a: '1'\n"  # a plain copy: written by the settings
         nested = y.load(UNCHANGED[0])
         assert text_of(y, copy.deepcopy(nested)) == UNCHANGED[0]
 
@@ -412,7 +453,7 @@ class TestMethods:
         data = y.load("a: 1\nc: 3\n")
         data.insert(1, "b", "2", comment="the b")
         assert list(data) == ["a", "b", "c"]
-        assert text_of(y, data) == "a: 1\nb: 2  # the b\nc: 3\n"
+        assert text_of(y, data) == "a: 1\nb: '2'  # the b\nc: 3\n"
 
     def test_add_eol_comment(self):
         y = rt()

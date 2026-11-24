@@ -7,7 +7,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .comments import CommentedMap, CommentedSeq, Entry, Eol, Format, Line
+from .comments import (
+    CommentedMap,
+    CommentedSeq,
+    Document,
+    Entry,
+    Eol,
+    Format,
+    Line,
+    Span,
+    snapshot,
+)
 from .constructor import construct
 from .parser import Parser
 from .reader import Source, read
@@ -42,10 +52,17 @@ class _Anchor:
     value_below: bool
     #: The line where a scalar or flow value ends, if it is not this line.
     value_end_line: int | None
+    #: The value's node, and the first line of the comment and blank lines that
+    #: belong before the entry.
+    value: Node | None = None
+    before_start: int | None = None
 
 
-def load(stream: object, *, allow_surrogate_pairs: bool, preserve_quotes: bool) -> object:
-    """Load one YAYS document into the commented types (API.md, "Round-trip mode").
+def load(
+    stream: object, *, allow_surrogate_pairs: bool, preserve_quotes: bool
+) -> tuple[object, Document]:
+    """Load one YAYS document into the commented types (API.md, "Round-trip mode"),
+    and the document it was read from.
 
     It accepts, rejects and reports as :func:`yays.core.load` does."""
     source = read(stream)
@@ -53,6 +70,15 @@ def load(stream: object, *, allow_surrogate_pairs: bool, preserve_quotes: bool) 
     root = Parser(source, reporter, allow_surrogate_pairs).parse()
     construct(root, source, reporter)  # the checks and reports of a plain load
     return _Builder(source, preserve_quotes).build(root)
+
+
+def _raw_lines(text: str) -> list[str]:
+    """The lines of ``text`` with their own line breaks (LF or CR LF; SPEC §4.3)."""
+    pieces = text.split("\n")
+    raw = [piece + "\n" for piece in pieces[:-1]]
+    if pieces[-1]:
+        raw.append(pieces[-1])
+    return raw
 
 
 class _Builder:
@@ -69,17 +95,71 @@ class _Builder:
         self.ends: dict[int, int] = {}  # line -> where the content on it ends
         self.body: set[int] = set()  # lines inside block scalar bodies
         self.blank_ok: set[int] = set()  # blank lines after a clip or strip body
+        self.memo: dict[int, object] = {}  # snapshots of the collections built
+        #: For each block scalar: its last raw line and (column of its lines, keep).
+        self.block_last: dict[int, tuple[int, tuple[int, bool] | None]] = {}
         #: Lines between a key or '-' and its value on a later line: their comments
         #: are not kept (API.md, "Round-trip mode").
         self.between: set[int] = set()
 
     # -- data ------------------------------------------------------------------------
 
-    def build(self, root: Node) -> object:
+    def build(self, root: Node) -> tuple[object, Document]:
         data = self.value(root, 0, None)
-        if isinstance(data, (CommentedMap, CommentedSeq)) and not _is_flow(root):
-            self.attach(root, data.yays_format)
-        return data
+        raw = _raw_lines(self.source.text)
+        newline = "\r\n" if raw and raw[0].endswith("\r\n") else "\n"
+        document = Document(raw, self.source.bom, newline, 0, len(raw))
+        memo = self.memo
+        document.original = snapshot(data, memo)
+        document.root = Entry(original=document.original, loaded=data)
+        end_line, end_column = root.end_line, root.end_column
+        if isinstance(root, ScalarNode) and root.style in ("|", ">"):
+            self.mark_body(root)
+            end_line, end_column = self.block_last[id(root)][0], -1
+        document.root.source = Span(root.line, root.line, end_line + 1, None)
+        document.region = (root.line, root.column, end_line, end_column)
+        self.describe(document.root, root)
+        if isinstance(data, (CommentedMap, CommentedSeq)):
+            data.yays_format.document = document
+            if not _is_flow(root):
+                self.attach(root, data.yays_format)
+                self.spans(memo)
+                if self.anchors:
+                    document.head = min(a.entry.source.start for a in self.anchors)  # type: ignore[union-attr]
+                    document.tail = max(a.entry.source.stop for a in self.anchors)  # type: ignore[union-attr]
+        return data, document
+
+    # -- where each entry was ------------------------------------------------------
+
+    def spans(self, memo: dict[int, object]) -> None:
+        last: dict[int, tuple[int, tuple[int, bool] | None]] = {}
+        for anchor in sorted(self.anchors, key=lambda a: -a.depth):
+            assert anchor.value is not None
+            end, tail = self.last_line(anchor.value, last)
+            start = anchor.line if anchor.before_start is None else anchor.before_start
+            anchor.entry.source = Span(start, anchor.line, end + 1, tail)
+
+    def last_line(
+        self, node: Node, last: dict[int, tuple[int, tuple[int, bool] | None]]
+    ) -> tuple[int, tuple[int, bool] | None]:
+        """The last raw line a value takes up, and its block-scalar tail."""
+        if isinstance(node, ScalarNode):
+            if node.style in ("|", ">"):
+                return self.block_last[id(node)]
+            return (node.line if node.style == "" else node.end_line), None
+        if _is_flow(node):
+            return node.end_line, None
+        found = last.get(id(node))
+        if found is not None:
+            return found
+        assert isinstance(node, (MappingNode, SequenceNode))
+        child = node.pairs[-1][1] if isinstance(node, MappingNode) else node.items[-1]
+        end, tail = self.last_line(child, last)
+        fmt = self.collections[id(node)][1]
+        if fmt.end_lines and max(fmt.end_lines) > end:
+            end, tail = max(fmt.end_lines), None
+        last[id(node)] = (end, tail)
+        return end, tail
 
     def scalar(self, node: ScalarNode, is_key: bool) -> str | None:
         self.mark_end(node)
@@ -113,32 +193,80 @@ class _Builder:
             return self.scalar(node, False)
         if isinstance(node, SequenceNode):
             seq = CommentedSeq()
-            seq.yays_format.flow = node.flow
+            fmt = seq.yays_format
+            fmt.flow = node.flow
+            if not node.flow and node.items:
+                fmt.column, fmt.line = node.column, node.item_lines[0]
+                first = node.items[0]
+                on_line = first.line == node.item_lines[0] and not (
+                    isinstance(first, ScalarNode) and first.style == ""
+                )
+                fmt.item_column = first.column if on_line else node.column + 2
             if node.flow:
                 self.flow(node)
             else:
                 self.collections[id(node)] = (node, seq.yays_format, node.column, parent)
             for index, item in enumerate(node.items):
-                list.append(seq, self.value(item, depth + 1, id(node)))
-                entry = Entry(null=_null(item))
+                child = self.value(item, depth + 1, id(node))
+                list.append(seq, child)
+                entry = Entry(null=_null(item), original=snapshot(child, self.memo), loaded=child)
                 seq.yays_entries.append(entry)
                 if not node.flow:
                     self.anchor(node.item_lines[index], node.column, depth, entry, seq, node, item)
+                else:
+                    self.describe(entry, item)
             return seq
         assert isinstance(node, MappingNode)
         mapping = CommentedMap()
         mapping.yays_format.flow = node.flow
+        if not node.flow and node.pairs:
+            mapping.yays_format.column = node.column
+            mapping.yays_format.line = node.pairs[0][0].line
         if node.flow:
             self.flow(node)
         else:
             self.collections[id(node)] = (node, mapping.yays_format, node.column, parent)
         for key_node, value_node in node.pairs:
             key = self.scalar(key_node, True)
-            dict.__setitem__(mapping, key, self.value(value_node, depth + 1, id(node)))
-            entry = mapping.yays_entries[key] = Entry(null=_null(value_node))
+            child = self.value(value_node, depth + 1, id(node))
+            dict.__setitem__(mapping, key, child)
+            entry = mapping.yays_entries[key] = Entry(
+                null=_null(value_node), original=snapshot(child, self.memo), loaded=child
+            )
             if not node.flow:
-                self.anchor(key_node.line, key_node.column, depth, entry, mapping, node, value_node)
+                self.anchor(
+                    key_node.line,
+                    key_node.column,
+                    depth,
+                    entry,
+                    mapping,
+                    node,
+                    value_node,
+                    key_node,
+                )
+            else:
+                self.describe(entry, value_node, key_node)
         return mapping
+
+    def token(self, node: Node) -> str | None:
+        """A single-line scalar's or flow collection's text as written."""
+        if node.end_line != node.line or node.end_column < 0:
+            return None
+        return self.lines[node.line][node.column : node.end_column]
+
+    def describe(self, entry: Entry, value: Node, key: ScalarNode | None = None) -> None:
+        """Record how an entry's key and value were written."""
+        if key is not None:
+            entry.key_token = self.token(key)
+        if isinstance(value, ScalarNode):
+            entry.value_style = value.style
+            if value.style not in ("|", ">", ""):
+                entry.value_token = self.token(value)
+        else:
+            entry.value_style = "flow" if _is_flow(value) else "block"
+            if _is_flow(value):
+                entry.value_token = self.token(value)
+                entry.in_order = _in_order(value)
 
     def anchor(
         self,
@@ -149,7 +277,9 @@ class _Builder:
         owner: CommentedMap | CommentedSeq,
         owner_node: Node,
         value: Node,
+        key: ScalarNode | None = None,
     ) -> None:
+        self.describe(entry, value, key)
         simple = isinstance(value, ScalarNode) and value.style not in ("|", ">", "")
         simple = simple or _is_flow(value)
         below = simple and value.line > line
@@ -157,7 +287,7 @@ class _Builder:
             self.between.update(range(line + 1, value.line))
         end = value.end_line if simple and value.end_line != line else None
         self.anchors.append(
-            _Anchor(line, column, depth, entry, owner.yays_format, owner_node, below, end)
+            _Anchor(line, column, depth, entry, owner.yays_format, owner_node, below, end, value)
         )
 
     def mark(self, line: int, column: int) -> None:
@@ -183,6 +313,11 @@ class _Builder:
             self.blank_ok.add(last)
             last -= 1
         self.body.update(range(first, last + 1))
+        filled = next(
+            (self.lines[k] for k in range(first, last + 1) if self.lines[k].strip(" ")), None
+        )
+        column = len(filled) - len(filled.lstrip(" ")) if filled is not None else node.column + 1
+        self.block_last[id(node)] = (max(last, node.line), (column, keep))
 
     def fold_lines(self, node: ScalarNode) -> list[str | None] | None:
         """The content lines of a folded scalar as loaded, or None when an
@@ -267,7 +402,7 @@ class _Builder:
             root_format.start.extend(self.line_of(ln, col, 0) for ln, col in pending)
             return
         closing = self.closing(previous, following)
-        groups: list[tuple[Format | None, int, list[Line]]] = []
+        groups: list[tuple[Format | None, list[int], list[Line]]] = []
         blanks: list[int] = []
         for ln, col in pending:
             if col is None:
@@ -281,21 +416,27 @@ class _Builder:
                 target = next((c for c in closing if c[2] <= col), None)
             fmt, base = (target[1], target[2]) if target else (None, -1)
             lines = [Line("", 0) for _ in blanks] + [self.line_of(ln, col, base)]
+            groups.append((fmt, [*blanks, ln], lines))
             blanks = []
-            groups.append((fmt, base, lines))
-        tail = [Line("", 0) for _ in blanks]
-        for fmt, _, lines in groups:
+        for fmt, lns, lines in groups:
             if fmt is None:
-                self.before(following, lines, root_format)
+                self.before(following, lines, root_format, lns)
             else:
                 fmt.end.extend(lines)
-        if tail:
-            self.before(following, tail, root_format)
+                fmt.end_lines.extend(lns)
+        if blanks:
+            self.before(following, [Line("", 0) for _ in blanks], root_format, blanks)
 
-    def before(self, following: _Anchor | None, lines: list[Line], root_format: Format) -> None:
+    def before(
+        self, following: _Anchor | None, lines: list[Line], root_format: Format, lns: list[int]
+    ) -> None:
         if following is None:
             root_format.end.extend(lines)
+            root_format.end_lines.extend(lns)
             return
+        start = min(lns)
+        if following.before_start is None or start < following.before_start:
+            following.before_start = start
         for line in lines:
             if line.text:
                 line.column -= following.column
@@ -326,6 +467,16 @@ class _Builder:
 
 def _is_flow(node: Node) -> bool:
     return isinstance(node, (MappingNode, SequenceNode)) and node.flow
+
+
+def _in_order(node: Node) -> bool:
+    """Whether every mapping in a collection has its keys in order."""
+    if isinstance(node, MappingNode):
+        keys = [key.value for key, _ in node.pairs]
+        return keys == sorted(keys) and all(_in_order(value) for _, value in node.pairs)
+    if isinstance(node, SequenceNode):
+        return all(_in_order(item) for item in node.items)
+    return True
 
 
 def _null(node: Node) -> str | None:
