@@ -527,7 +527,7 @@ where the document differs from it:
 | `indent()`, `indent`, `map_indent`, `sequence_indent`, `sequence_dash_offset` | the indentation of each block collection indented otherwise, and of the collections in it |
 | `width` | each flow collection with a line longer than `width` (it is wrapped), and each folded scalar folded past it |
 | `default_flow_style` | each collection whose flow or block style is not the one the setting gives it |
-| `default_style` | each scalar not in that style, where the style can hold it |
+| `default_style` | each scalar not in that style, where the style can hold it, in block and flow collections alike; a scalar loaded as a `LiteralScalarString`, `FoldedScalarString` or (with `preserve_quotes`) quoted scalar string keeps the style of its type |
 | `explicit_start`, `explicit_end` | the `---` or `...` line: added, or removed with any comment on it |
 | `sort_keys` | each mapping whose keys are out of order: its entries are reordered, each with its own lines |
 | `line_break` | every line break that is not LF |
