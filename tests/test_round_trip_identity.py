@@ -488,15 +488,22 @@ def reformatted(caplog: pytest.LogCaptureFixture) -> list[list[str]]:
 
 
 def entry_lines(text: str, key: str) -> list[str]:
-    """The lines of a top-level block mapping entry: from its key to the next
-    key at column 0."""
-    lines = text.splitlines()
+    """The lines of a root block mapping entry: from its key to the next key at
+    the root's column."""
+    lines = text.lstrip("\ufeff").splitlines()
+    content = [ln for ln in lines if ln.strip() and not ln.lstrip().startswith(("#", "---", "..."))]
+    column = len(content[0]) - len(content[0].lstrip(" ")) if content else 0
     found: list[str] = []
     inside = False
     for line in lines:
-        starts = line[:1] not in ("", " ", "#", "-", "\t") and not line.startswith(("---", "..."))
+        body = line[column:]
+        starts = (
+            line[:column] == " " * column
+            and body[:1] not in ("", " ", "#", "-", "\t")
+            and not line.startswith(("---", "..."))
+        )
         if starts:
-            inside = line.startswith((f"{key}:", f"'{key}':", f'"{key}":'))
+            inside = body.startswith((f"{key}:", f"'{key}':", f'"{key}":'))
         if inside:
             found.append(line)
     return found
