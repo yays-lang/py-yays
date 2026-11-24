@@ -298,8 +298,9 @@ exposes an internal structure that has changed between its versions.
 ### Round-trip mode writes back what it did not change
 
 A round trip writes each entry the program did not change, where it was read,
-exactly as it was read, and writes only changed and new entries by the settings
-(API.md, "Round-trip mode"). The owner asked for round trips to be line-for-line
+exactly as it was read, and writes only changed and new entries by the settings,
+and what a layout setting the program set governs where the document differs
+from it (API.md, "Round-trip mode", "Settings that win"). The owner asked for round trips to be line-for-line
 identical (2026-11-23): a program that edits one value in a configuration file
 should change one line of it, so that the diff a person reviews is the change.
 That also keeps what the comment-attachment model cannot: comments inside flow
