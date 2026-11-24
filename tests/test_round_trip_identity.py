@@ -147,6 +147,7 @@ class TestEdits:
             if key == changed:
                 continue
             lines = entry_lines(text, key)
+            assert lines, (key, text)
             written = out.splitlines()
             assert any(written[i : i + len(lines)] == lines for i in range(len(written))), (
                 key,
@@ -297,6 +298,9 @@ class TestEdits:
         y.load("# only\n~\n")
         y.load("a: 1\n")
         assert text_of(y, None) == "null\n"
+        root = y.load("old   # c\n")
+        y.load("a: 1\n")
+        assert text_of(y, root) == "old\n"
 
     def test_changed_scalar_root(self):
         # API.md, "Line for line": a scalar root too.
