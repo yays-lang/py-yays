@@ -410,9 +410,9 @@ class TestSettingsThatWin:
         y.width = 12
         with caplog.at_level(logging.INFO, logger="yays"):
             out = text_of(y, y.load("a: >\n  one two three four five six\nb: 1\n"))
-        assert load(out) == {"a": "one two three four five six\n", "b": "1"}
-        assert out.startswith("a: >\n") and out.endswith("\nb: 1\n")
-        assert max(len(line) for line in out.splitlines()) <= 14
+        # Folded as safe_dump folds at width: at the first space past it (DESIGN.md,
+        # "`default_style='>'` writes folded block scalars").
+        assert out == "a: >\n  one two three\n  four five six\nb: 1\n"
         assert reformatted(caplog) == [["width"]]
 
     def test_default_style_only_where_it_can_hold_the_scalar(self, caplog):
