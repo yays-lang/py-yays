@@ -248,6 +248,10 @@ class _YaysEmitter:
         body = text.rstrip("\n")
         if fold(lines) != body:
             return None
+        if "width" in self.explicit and any(
+            line is not None and content_indent + len(line) > self.width for line in lines
+        ):
+            return None  # a set width refolds it (API.md, "Settings that win")
         trailing = len(text) - len(body)
         chomping = "-" if trailing == 0 else ("" if trailing == 1 else "+")
         pad = " " * content_indent
@@ -518,14 +522,56 @@ class _YaysEmitter:
             if not self.wants_flow(value):
                 return False
         if "default_style" in explicit and self.options.default_style is not None:
-            if entry.value_style not in (self.options.default_style, "", "flow", "block"):
-                return False
-            if (
-                entry.key_token is not None
-                and entry.key_token[:1] != self.options.default_style[:1]
-            ):
+            style = self.options.default_style
+            if isinstance(value, str) and entry.value_style != style and self.holds(value):
                 return False
         return True
+
+    def key_fits(self, entry: Entry, key: str) -> bool:
+        """Whether a set ``default_style`` leaves a key as written: it does where
+        the key is in that style or the style cannot hold it."""
+        style = self.options.default_style
+        if "default_style" not in self.explicit or style not in ("'", '"'):
+            return True
+        written = entry.key_token or ""
+        return written[:1] == style or not self.holds(key)
+
+    def holds(self, text: str) -> bool:
+        """Whether ``default_style`` can hold ``text``: the settings would write
+        it in that style."""
+        style = self.options.default_style
+        plain = str(text)  # its own type's style does not decide
+        if style in ("|", ">"):
+            return self.block_scalar_or_inline(plain, 0, 2)[0][:1] == style
+        return self.scalar(plain, False)[:1] == (style or "")[:1] if style else True
+
+    def keeps_value(self, entry: Entry | None, item: Tree, same: bool) -> bool:
+        """Whether a written entry keeps its value as read: it is unchanged, and no
+        setting governs it there (API.md, "Settings that win"); a block collection
+        keeps its entries' text while a setting re-indents it."""
+        return (
+            same and entry is not None and (entry.value_style == "block" or self.fits(entry, item))
+        )
+
+    def partly(self, entry: Entry | None, item: Tree, in_place: bool) -> Format | None:
+        """The format of an entry's block collection that is written back entry by
+        entry, when the entry itself is unchanged in place but its contents are not."""
+        if not in_place or entry is None or entry.dirty or entry.source is None:
+            return None
+        return self.below(item)
+
+    def end(
+        self, fmt: Format | None, raw_ok: bool, root: bool, column: int, out: list[str]
+    ) -> None:
+        """A collection's end comment lines: as read when written back (the root's
+        are in the document's tail), otherwise by the settings."""
+        if fmt is None or (root and raw_ok):
+            return
+        if raw_ok and fmt.end_lines and not fmt.start_dirty:
+            for ln in sorted(fmt.end_lines):
+                self.raw(ln, ln + 1, out)
+        else:
+            self.comment_lines(fmt.end, column, out)
 
     def wants_flow(self, value: dict | list) -> bool:
         style = self.options.default_flow_style
@@ -579,17 +625,17 @@ class _YaysEmitter:
         for index, (key, item) in enumerate(value.items()):
             entry, same, value_same, in_place = entries.get(key, (None, False, False, False))
             lead = first if index == 0 and first is not None else None
-            if raw_ok and same and entry is not None and self.fits(entry, item):
+            if (
+                raw_ok
+                and same
+                and entry is not None
+                and self.fits(entry, item)
+                and self.key_fits(entry, key)
+            ):
                 self.raw_entry(entry.source, out, col, lead, compact)  # type: ignore[arg-type]
                 continue
-            below = self.below(item) if raw_ok and entry is not None else None
-            if (
-                below is not None
-                and entry is not None
-                and not entry.dirty
-                and entry.source is not None
-                and in_place
-            ):
+            below = self.partly(entry, item, raw_ok and in_place)
+            if below is not None and entry is not None and entry.source is not None:
                 # Partly changed: its key line as read, then its entries one by one.
                 self.raw_entry(
                     Span(entry.source.start, entry.source.key, entry.source.key + 1),
@@ -605,17 +651,15 @@ class _YaysEmitter:
                 continue
             if entry is not None:
                 self.comment_lines(entry.before, col, out)
-            # As written, unless a setting governs the value itself (API.md).
-            keep = (
-                tokens
-                and value_same
-                and entry is not None
-                and (self.fits(entry, item) or entry.value_style == "block")
-            )
-            token = entry.value_token if keep else None
+            keep = self.keeps_value(entry, item, tokens and value_same)
+            token = entry.value_token if keep and entry is not None else None
             key_text = (
                 entry.key_token
-                if keep and entry is not None and entry.key_token
+                if tokens
+                and value_same
+                and entry is not None
+                and entry.key_token
+                and self.key_fits(entry, key)
                 else self.key(key, False)
             )
             start = len(out)
@@ -630,12 +674,7 @@ class _YaysEmitter:
             )
             if entry is not None and entry.eol is not None:
                 previous = self.add_eol(out, start, entry.eol, col, previous)
-        if fmt is not None and not (root and raw_ok):  # the root's are in the tail
-            if raw_ok and fmt.end_lines and not fmt.start_dirty:
-                for ln in sorted(fmt.end_lines):
-                    self.raw(ln, ln + 1, out)
-            else:
-                self.comment_lines(fmt.end, col, out)
+        self.end(fmt, raw_ok, root, col, out)
 
     def sequence(
         self,
@@ -680,14 +719,8 @@ class _YaysEmitter:
             if raw_ok and same and entry is not None and self.fits(entry, item):
                 self.raw_entry(entry.source, out, dash, lead, compact)  # type: ignore[arg-type]
                 continue
-            below = self.below(item) if raw_ok and entry is not None else None
-            if (
-                below is not None
-                and entry is not None
-                and not entry.dirty
-                and entry.source is not None
-                and in_place
-            ):
+            below = self.partly(entry, item, raw_ok and in_place)
+            if below is not None and entry is not None and entry.source is not None:
                 span = entry.source
                 if below.line == span.key:
                     # A compact collection: the '-' and what precedes the first entry.
@@ -710,25 +743,14 @@ class _YaysEmitter:
                 continue
             if entry is not None:
                 self.comment_lines(entry.before, dash, out)
-            # As written, unless a setting governs the value itself (API.md).
-            keep = (
-                tokens
-                and value_same
-                and entry is not None
-                and (self.fits(entry, item) or entry.value_style == "block")
-            )
-            token = entry.value_token if keep else None
+            keep = self.keeps_value(entry, item, tokens and value_same)
+            token = entry.value_token if keep and entry is not None else None
             prefix = f"{lead if lead is not None else ' ' * base}{' ' * (dash - base)}-"
             start = len(out)
             self.item(item, dash, col, prefix, out, entry, token, keep_text=keep)
             if entry is not None and entry.eol is not None:
                 previous = self.add_eol(out, start, entry.eol, dash, previous)
-        if fmt is not None and not (root and raw_ok):  # the root's are in the tail
-            if raw_ok and fmt.end_lines and not fmt.start_dirty:
-                for ln in sorted(fmt.end_lines):
-                    self.raw(ln, ln + 1, out)
-            else:
-                self.comment_lines(fmt.end, dash, out)
+        self.end(fmt, raw_ok, root, dash, out)
 
     def document(self, tree: Tree) -> str:
         doc = self.doc

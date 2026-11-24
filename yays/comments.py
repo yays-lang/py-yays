@@ -89,7 +89,8 @@ class Entry:
     #: A method changed its comments.
     dirty: bool = False
     #: The collection it held when loaded: a collection is written back only
-    #: where it was read (API.md, "Line for line").
+    #: where it was read (API.md, "Line for line"). Holding it on purpose keeps
+    #: its id from being reused by a new collection while the entry lives.
     loaded: object = field(default=None, repr=False, compare=False)
 
 

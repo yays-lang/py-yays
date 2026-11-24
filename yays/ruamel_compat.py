@@ -8,6 +8,7 @@ It is a thin wrapper around the core load and dump functions (ARCHITECTURE.md,
 from __future__ import annotations
 
 import io
+import logging
 import pathlib
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
@@ -179,6 +180,7 @@ class YAML:
     def load(self, stream: object) -> Any:
         """Load one YAYS document, as :func:`yays.safe_load`."""
         self._check_load()
+        self._scalar_root = None  # only the last document loaded is written back
         if isinstance(stream, pathlib.Path):
             stream = stream.read_bytes()
         if "rt" in self.typ:
@@ -254,7 +256,9 @@ class YAML:
                 return ("\ufeff" if document.bom else "") + "".join(document.raw)
         explicit = frozenset(self._explicit) if options.emit.mode == "yays" else frozenset()
         text = core.dump(data, _with_explicit(options, explicit), roundtrip=True)
-        if explicit and _loaded(data):
+        # The record costs a dump with no settings and one per setting set, so it
+        # is worked out only when it would be logged.
+        if explicit and _loaded(data) and logger.isEnabledFor(logging.INFO):
             plain = core.dump(data, _with_explicit(options, frozenset()), roundtrip=True)
             if plain != text:
                 names = sorted(
@@ -262,7 +266,7 @@ class YAML:
                     for name in explicit
                     if core.dump(data, _with_explicit(options, frozenset({name})), roundtrip=True)
                     != plain
-                )
+                ) or sorted(explicit)  # only together: name them all
                 logger.info(
                     "the settings %s reformatted the document",
                     ", ".join(names),
