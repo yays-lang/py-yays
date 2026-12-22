@@ -14,9 +14,8 @@ import yays
 
 
 def load(text: object, **kwds: object) -> object:
-    """Load, ignoring cast and surrogate-pair warnings."""
+    """Load, ignoring surrogate-pair warnings."""
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", yays.CastWarning)
         warnings.simplefilter("ignore", yays.SurrogatePairWarning)
         return yays.safe_load(text, **kwds)
 
@@ -26,6 +25,18 @@ def dump(data: object, **kwds: object) -> str:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", yays.CastWarning)
         return yays.safe_dump(data, **kwds)
+
+
+def typed(value: object, in_order: bool = True) -> object:
+    """``value`` with every scalar as its type and text, since Python holds ``1``,
+    ``1.0`` and ``True`` to be equal and NaN to differ from itself. The order of keys
+    counts unless ``in_order`` is false."""
+    if isinstance(value, dict):
+        pairs = [(typed(k), typed(v, in_order)) for k, v in value.items()]
+        return pairs if in_order else sorted(pairs, key=repr)
+    if isinstance(value, (list, tuple)):
+        return [typed(item, in_order) for item in value]
+    return (type(value).__name__, repr(value))
 
 
 def rejects(

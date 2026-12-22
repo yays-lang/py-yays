@@ -143,10 +143,11 @@ class TestEdits:
         data[changed] = "changed value"
         out = text_of(y, data)
         assert load(out) == {**load(text), changed: "changed value"}
-        for key in keys:
+        written_keys = yays.load(text, yays.BaseLoader)
+        for key, key_text in zip(keys, written_keys, strict=True):
             if key == changed:
                 continue
-            lines = entry_lines(text, key)
+            lines = entry_lines(text, key_text)
             assert lines, (key, text)
             written = out.splitlines()
             assert any(written[i : i + len(lines)] == lines for i in range(len(written))), (
@@ -235,22 +236,22 @@ class TestEdits:
         data = y.load("a:   |2   # c\n  x\nb: 1\n")
         dict.__setitem__(data, "a", "x\n")  # a plain str where a LiteralScalarString was
         out = text_of(y, data)
-        assert out == "a: |      # c\n  x\nb: 1\n" and load(out) == {"a": "x\n", "b": "1"}
+        assert out == "a: |      # c\n  x\nb: 1\n" and load(out) == {"a": "x\n", "b": 1}
 
     def test_reordering_counts_as_a_change(self):
         # API.md, "Line for line": same key order, or it changed.
         y = yays.YAML()
         data = y.load("a: 1   # a\nb: 2\n")
         data["a"] = data.pop("a")
-        assert text_of(y, data) == "b: 2\na: '1'\n"
+        assert text_of(y, data) == "b: 2\na: 1\n"
 
     def test_moved_value_is_written_by_the_settings(self):
         # API.md: kept only where it was read.
         y = yays.YAML()
         data = y.load("a:\n    x:\n        y: 1\nb: 2\n")
         data["b"] = data["a"]["x"]
-        assert text_of(y, data) == "a:\n    x:\n        y: 1\nb:\n  y: '1'\n"
-        assert text_of(y, data["a"]) == "x:\n  y: '1'\n"
+        assert text_of(y, data) == "a:\n    x:\n        y: 1\nb:\n  y: 1\n"
+        assert text_of(y, data["a"]) == "x:\n  y: 1\n"
 
     def test_dropped_item_comments_mean_the_settings(self):
         # API.md, "Line for line": its item comments were not dropped.
@@ -446,12 +447,6 @@ class TestSettingsThatWin:
                 lambda d: d.__setitem__("c", "café"),
                 "b: 'x'\nc: \"caf\\xE9\"\n",
             ),
-            (
-                "quote_typed_strings",
-                False,
-                lambda d: d.__setitem__("c", "8080"),
-                "b: 'x'\nc: 8080\n",
-            ),
             ("preserve_quotes", True, lambda d: d.__setitem__("c", d["b"]), "b: 'x'\nc: 'x'\n"),
             ("preserve_quotes", False, lambda d: d.__setitem__("c", d["b"]), "b: 'x'\nc: x\n"),
         ],
@@ -517,7 +512,7 @@ class TestSettingsThatWin:
         ("text", "name", "value", "expected"),
         [
             # default_style reaches into flow collections; a null keeps its spelling.
-            ("a: {b: ~, c: 1}\n", "default_style", "'", "'a': {'b': ~, 'c': '1'}\n"),
+            ("a: {b: ~, c: 1}\n", "default_style", "'", "'a': {'b': ~, 'c': 1}\n"),
             ("'a': [~,   x]\n", "default_style", "'", "'a': [~, 'x']\n"),
             # sort_keys reorders a flow mapping.
             ("a: {c: 1,   b: 2}\n", "sort_keys", True, "a: {b: 2, c: 1}\n"),
@@ -553,7 +548,7 @@ class TestSettingsThatWin:
         # API.md, "Settings that win": json mode; SPEC §12.4 rule 3, §12.6.
         y = yays.YAML()
         y.mode = "json"
-        assert text_of(y, y.load("\ufeffa: 1   # c\r\n")) == '{"a": "1"}\n'
+        assert text_of(y, y.load("\ufeffa: 1   # c\r\n")) == '{"a": 1}\n'
 
 
 def text_of(y: yays.YAML, data: object) -> str:

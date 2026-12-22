@@ -9,11 +9,12 @@ dumped in both modes with several options. The output is also checked with
 from __future__ import annotations
 
 import json
+import math
 import random
 
 import pytest
 
-from helpers import dump, load
+from helpers import dump, load, typed
 
 TRICKY = [
     "",
@@ -159,7 +160,7 @@ def random_data(rng: random.Random, depth: int = 0) -> object:
         seen = set()
         for _ in range(rng.randint(0, 5)):
             key = random_key(rng)
-            text = expected(key)
+            text = key_text(key)  # distinct as JSON keys too
             if text in seen:
                 continue
             seen.add(text)
@@ -171,23 +172,38 @@ def random_data(rng: random.Random, depth: int = 0) -> object:
     return random_scalar(rng)
 
 
-def expected(value: object) -> object:
-    """The data a YAYS loader returns for dumped ``value`` (SPEC §12.2)."""
-    if value is None or isinstance(value, str):
-        return value
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (int, float)):
-        return repr(value)
+def key_text(key: object) -> object:
+    """A key as json mode writes it (SPEC §12.6 rule 8)."""
+    if isinstance(key, bool):
+        return "true" if key else "false"
+    if isinstance(key, float):
+        text = repr(key)
+        return text if "." in text else text.replace("e", ".0e")
+    return key if isinstance(key, str) else str(key)
+
+
+def expected(value: object, json: bool = False) -> object:
+    """The data a YAYS loader returns for dumped ``value``: the same, with tuples as
+    lists, and in json mode string keys and no infinities (SPEC §12.4 rule 2)."""
     if isinstance(value, dict):
-        return {expected(k): expected(v) for k, v in value.items()}
-    return [expected(item) for item in value]
+        return {key_text(k) if json else k: expected(v, json) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [expected(item, json) for item in value]
+    return finite(value) if json else value
+
+
+def finite(value: object) -> object:
+    """``value`` with 0.5 for each infinity and NaN, which json mode refuses."""
+    if isinstance(value, dict):
+        return {k: finite(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(finite(item) for item in value)
+    return value if not isinstance(value, float) or math.isfinite(value) else 0.5
 
 
 OPTIONS = [
     {},
     {"allow_unicode": True},
-    {"quote_typed_strings": True},
     {"default_flow_style": True},
     {"default_flow_style": True, "width": 12},  # flow collections wrapped (DESIGN.md)
     {"default_flow_style": None, "width": 20},
@@ -208,10 +224,13 @@ def test_round_trip(options):
     rng = random.Random(20261120)
     for _ in range(300):
         data = random_data(rng)
-        out = dump(data, **options)
-        assert load(out) == expected(data), out
-        if options.get("mode") == "json":
-            assert json.loads(out) == expected(data)
+        in_json = options.get("mode") == "json"
+        out = dump(finite(data) if in_json else data, **options)
+        want = expected(data, in_json)
+        in_order = not options.get("sort_keys")
+        assert typed(load(out), in_order) == typed(want, in_order), out
+        if in_json:
+            assert typed(json.loads(out)) == typed(want)
 
 
 def test_tricky_strings_everywhere():
@@ -222,22 +241,12 @@ def test_tricky_strings_everywhere():
                 assert load(out) == data, (data, options, out)
 
 
-def _base_loader_view(value: object) -> object:
-    if value is None:
-        return "null"
-    if isinstance(value, dict):
-        return {_base_loader_view(k): _base_loader_view(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_base_loader_view(v) for v in value]
-    return value
-
-
 @pytest.mark.parametrize("options", [{}, {"allow_unicode": True}, {"default_flow_style": True}])
-def test_pyyaml_reads_the_same_structure(options):
-    """SPEC §12.4 rule 10: YAML 1.1 processors read the output the same way."""
+def test_pyyaml_reads_the_same_data(options):
+    """SPEC §12.4 rule 10: YAML 1.1 processors read the output as the same data."""
     yaml = pytest.importorskip("yaml")
     rng = random.Random(42)
     for _ in range(300):
         data = random_data(rng)
         out = dump(data, **options)
-        assert yaml.load(out, Loader=yaml.BaseLoader) == _base_loader_view(expected(data)), out
+        assert typed(yaml.safe_load(out)) == typed(expected(data)), out

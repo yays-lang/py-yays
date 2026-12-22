@@ -42,13 +42,13 @@ class TestFlowMappings:
 
     def test_spec_example(self):
         text = '- {a: 1, "b": "two", \'c\': [3]}\n- {"json":"style","n":-1}     # JSON style\n'
-        assert load(text) == [{"a": "1", "b": "two", "c": ["3"]}, {"json": "style", "n": "-1"}]
+        assert load(text) == [{"a": 1, "b": "two", "c": [3]}, {"json": "style", "n": -1}]
 
     def test_empty(self):
         assert load("{}") == {}
 
     def test_trailing_comma(self):
-        assert load("{a: 1,}") == {"a": "1"}
+        assert load("{a: 1,}") == {"a": 1}
 
     @pytest.mark.parametrize("text", ["{,}", "{a: 1,,}", "{a: 1,, b: 2}"])
     def test_empty_entries_are_errors(self, text):
@@ -59,7 +59,7 @@ class TestFlowMappings:
         rejects('{"a"\n : 1}', r"key and its ':' must be on the same line \(SPEC §8\.2 rule 3\)")
 
     def test_value_may_follow_on_next_line(self):
-        assert load('{"a":\n  1, b:\n  2}') == {"a": "1", "b": "2"}
+        assert load('{"a":\n  1, b:\n  2}') == {"a": 1, "b": 2}
 
     def test_json_style_value_after_quoted_key(self):
         # SPEC §8.2 rule 4.

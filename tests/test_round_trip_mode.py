@@ -12,7 +12,7 @@ import time
 import pytest
 
 import yays
-from helpers import load
+from helpers import load, typed
 from test_roundtrip import random_data
 
 pytestmark = pytest.mark.filterwarnings("ignore::yays.CastWarning")
@@ -108,12 +108,10 @@ class TestTypes:
         data = yays.YAML(typ=typ).load("# c\na: |\n  t\nl: [x]\n")
         assert type(data) is dict and type(data["a"]) is str and type(data["l"]) is list
 
-    def test_allow_unicode_and_quote_typed_strings_defaults(self):
-        # API.md, "Round-trip mode"; quoting on by default there: SPEC §12.5 rule 4.
+    def test_allow_unicode_default(self):
+        # API.md, "Round-trip mode".
         assert yays.YAML().allow_unicode is True
         assert yays.YAML(typ="safe").allow_unicode is False
-        assert yays.YAML().quote_typed_strings is True
-        assert yays.YAML(typ="safe").quote_typed_strings is False
 
     def test_ruamel_module_names(self):
         from yays.comments import CommentedMap, CommentedSeq
@@ -223,7 +221,7 @@ class TestRewritten:
             ("a: |2\n  x\nb: c\n", ("b",), "d", "a: |2\n  x\nb: d\n"),
             # A changed item keeps the sequence's item column.
             ("-   x\n-   y\n", (1,), "z", "-   x\n-   z\n"),
-            # A changed typed-looking string keeps quotes (quote_typed_strings).
+            # A changed typed-looking string keeps quotes (SPEC §12.4 rule 4).
             ("v: x\n", ("v",), "3.10", "v: '3.10'\n"),
         ],
     )
@@ -302,7 +300,7 @@ class TestPlacement:
         data = y.load("# about a\na: 1\n# about b\nb: 2\n")
         value = data.pop("a")
         data["a"] = value
-        assert text_of(y, data) == "# about a\n# about b\nb: 2\na: '1'\n"
+        assert text_of(y, data) == "# about a\n# about b\nb: 2\na: 1\n"
         data = y.load("x: 0\n# about a\na: 1\nb: 2\n")
         value = data.pop("a")
         assert text_of(y, data) == "x: 0\nb: 2\n"
@@ -367,7 +365,7 @@ class TestEdits:
         y = rt()
         data = y.load("a: 1      # x\nbbb: 22   # y\n")
         data["a"] = "1000"
-        assert text_of(y, data) == "a: '1000' # x\nbbb: 22   # y\n"  # quoted (quote_typed_strings)
+        assert text_of(y, data) == "a: '1000' # x\nbbb: 22   # y\n"  # a string
         data["a"] = "a long value"
         assert text_of(y, data) == "a: a long value # x\nbbb: 22   # y\n"
 
@@ -440,7 +438,7 @@ class TestEdits:
         y = rt()
         data = y.load("# head\na: 1   # x\n")
         assert text_of(y, copy.deepcopy(data)) == "# head\na: 1   # x\n"
-        assert text_of(y, dict(data)) == "a: '1'\n"  # a plain copy: written by the settings
+        assert text_of(y, dict(data)) == "a: 1\n"  # a plain copy: written by the settings
         nested = y.load(UNCHANGED[0])
         assert text_of(y, copy.deepcopy(nested)) == UNCHANGED[0]
 
@@ -532,14 +530,14 @@ class TestDumping:
         if "b" in data and "c" in data:
             del data["b"]
             out = text_of(y, data)
-            assert load(out) == {"k": "x\n\n", "c": "2"}, out
+            assert load(out) == {"k": "x\n\n", "c": 2}, out
 
     def test_method_comment_after_a_block_scalar(self):
         y = rt()
         data = y.load("a: |\n  x\nb: 1\n")
         data.yaml_set_comment_before_after_key("b", before="hey", indent=4)
         out = text_of(y, data)
-        assert load(out) == {"a": "x\n", "b": "1"}, out
+        assert load(out) == {"a": "x\n", "b": 1}, out
 
     def test_dash_with_a_comment_keeps_its_collection_below(self):
         text = "-  # c1\n  k: v  # c2\n"
@@ -603,4 +601,117 @@ class TestDumping:
                         if rng.random() < 0.5:
                             target[key] = random_data(rng)
                 out = text_of(y, data)
-                assert load(out) == load(text_of(yays.YAML(typ="safe"), data)), out
+                assert typed(load(out)) == typed(load(text_of(yays.YAML(typ="safe"), data))), out
+
+
+SPELLINGS = (
+    "hex: 0x1F   # h\noct: 0o17\nzeros: 007\nplus: +1\nversion: 1.10\nexp: 1E3\nneg: -0.0\n"
+    "inf: -.INF\nnan: .NaN\nyes: no\ndate: 2026-12-22\nTrue: TRUE\n~: Null\nempty:\n0x2A: k\n"
+    "1.50: [0x1, +2,   {True: 1.0e+3}]\n"
+)
+
+
+class TestTypedScalars:
+    """SPEC §12.4 rule 11: a number, boolean or null that did not change keeps its text."""
+
+    def test_unchanged_spellings_are_kept(self):
+        y = rt()
+        assert text_of(y, y.load(SPELLINGS)) == SPELLINGS
+        assert typed(y.load(SPELLINGS)) == typed(load(SPELLINGS))
+
+    def test_spellings_are_kept_beside_a_change(self):
+        y = rt()
+        data = y.load(SPELLINGS)
+        data["oct"] = 16
+        data[1.5][1] = 3
+        out = SPELLINGS.replace("0o17", "16").replace("+2,   {", "3, {")
+        assert text_of(y, data) == out
+
+    @pytest.mark.parametrize(
+        ("text", "edit", "out"),
+        [
+            ("0x1F: b  # c\n", lambda d: d.update({31: "z"}), "0x1F: z  # c\n"),
+            ("~: b\nTRUE: c\n", lambda d: d.update({None: "z", True: 1}), "~: z\nTRUE: 1\n"),
+            ("v: [3.10, 3.11]\n", lambda d: d["v"].append(3.12), "v: [3.10, 3.11, 3.12]\n"),
+            ("v: [3.10, 3.11]\n", lambda d: d["v"].insert(0, 3.9), "v: [3.9, 3.10, 3.11]\n"),
+            ("v: [3.10, 3.11]\n", lambda d: d["v"].pop(0), "v: [3.11]\n"),
+            (
+                "v: {0x1: 'a', b: +2}\n",
+                lambda d: d["v"].update({"c": 1}),
+                "v: {0x1: a, b: +2, c: 1}\n",
+            ),
+            ("v: [[0x1, 'a'], 2]\n", lambda d: d["v"].append(3), "v: [[0x1, a], 2, 3]\n"),
+            ("v:\n- 3.10\n- 3.11\n", lambda d: d["v"].append(3.12), "v:\n- 3.10\n- 3.11\n- 3.12\n"),
+            # A key taken out and added again is new.
+            ("0x1: b\nc: d\n", lambda d: d.__setitem__(1, d.pop(1)), "c: d\n1: b\n"),
+            ("0x1: b\nc: d\n", lambda d: d.__setitem__(True, d.pop(1)), "c: d\ntrue: b\n"),
+        ],
+    )
+    def test_spellings_are_kept_in_a_changed_entry(self, text, edit, out):
+        y = rt()
+        data = y.load(text)
+        edit(data)
+        assert text_of(y, data) == out
+        assert typed(load(out)) == typed(data)
+
+    @pytest.mark.parametrize(
+        ("old", "new", "text"),
+        [
+            ("1", True, "true"),
+            ("true", 1, "1"),
+            ("1", 1.0, "1.0"),
+            ("1.0", 1, "1"),
+            ("0.0", -0.0, "-0.0"),
+            ("0", False, "false"),
+            ("1", "1", "'1'"),
+            ("'1'", 1, "1"),
+            ("yes", True, "true"),
+            ("null", "null", "'null'"),
+            ("0x1F", 31, "0x1F"),  # the same value: no change
+            ("1.10", 1.1, "1.10"),
+            (".NaN", float("nan"), ".NaN"),
+        ],
+    )
+    def test_change_of_type_is_a_change(self, old, new, text):
+        # Python holds 1, 1.0 and True to be equal.
+        y = rt()
+        for template, path in (("k: {}\n", "k"), ("- {}\n", 0), ("k: [{}]\n", None)):
+            data = y.load(template.format(old))
+            if path is None:
+                data["k"][0] = new
+            else:
+                data[path] = new
+            assert text_of(y, data) == template.format(text)
+
+    def test_arithmetic(self):
+        y = rt()
+        data = y.load("port: 8080   # p\nratio: 0.5\n")
+        data["port"] += 1
+        data["ratio"] *= 3
+        assert text_of(y, data) == "port: 8081   # p\nratio: 1.5\n"
+
+    @pytest.mark.parametrize("text", ["0x1F   # c\n", "~\n", "1.10", "# c\nyes\n"])
+    def test_root_scalar_loads(self, text):
+        y = rt()
+        assert typed(y.load(text)) == typed(load(text))
+
+    def test_json_mode_from_a_loaded_document(self):
+        y = rt()
+        data = y.load("a: 0x1F   # c\n1: [1.10, ~, yes]\n")
+        y.mode = "json"
+        with pytest.warns(yays.CastWarning):
+            assert text_of(y, data) == '{"a": 31, "1": [1.1, null, "yes"]}\n'
+
+    def test_colliding_keys_after_an_edit(self):
+        # SPEC §12.1 rule 4: 1 and "1" are two keys, except in json mode.
+        y = rt()
+        data = y.load("1: a\n")
+        data["1"] = "b"
+        assert text_of(y, data) == "1: a\n'1': b\n"
+        y.mode = "json"
+        with pytest.raises(yays.RepresenterError, match=r"SPEC §12\.1 rule 4"):
+            text_of(y, data)
+
+    def test_base_loads_text(self):
+        y = yays.YAML(typ="base")
+        assert y.load("a: 0x1F\n1: ~\n") == {"a": "0x1F", "1": "~"}

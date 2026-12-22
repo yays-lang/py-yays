@@ -110,7 +110,7 @@ class TestRoot:
         assert load(text) == expected
 
     def test_indented_root(self):
-        assert load("  a: 1\n  b:\n    - c") == {"a": "1", "b": ["c"]}
+        assert load("  a: 1\n  b:\n    - c") == {"a": 1, "b": ["c"]}
 
     def test_indented_root_flow(self):
         assert load("   [a,\nb]") == ["a", "b"]
