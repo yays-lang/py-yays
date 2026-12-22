@@ -125,8 +125,8 @@ class TestRoot:
     def test_second_root_node_is_an_error(self):
         rejects("[a]\n[b]", r"exactly one root node")
 
-    def test_multi_line_root_plain_scalar_is_an_error(self):
-        rejects("one\ntwo", r"multi-line plain scalars are not permitted \(SPEC §9\.1 rule 1\)")
+    def test_multi_line_root_plain_scalar_continues(self):
+        assert load("one\ntwo") == "one two"  # SPEC §9.6; test_multi_line.py
 
     @pytest.mark.parametrize(
         "text",
