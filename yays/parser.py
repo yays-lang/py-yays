@@ -600,10 +600,9 @@ class Parser:
                     break
                 longest_empty = max(longest_empty, spaces)
                 k += 1
-            if indent is None:
+            if indent is None or indent <= n:
+                # That line is not in the scalar: the longest empty line sets it.
                 indent = max(longest_empty, n + 1)
-            elif indent <= n:
-                indent = n + 1
             elif longest_empty > indent:
                 self.error(
                     "a leading empty line of a block scalar has more spaces than its "

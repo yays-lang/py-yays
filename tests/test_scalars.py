@@ -194,6 +194,27 @@ class TestBlockScalars:
         assert load("k: |\nn: x") == {"k": "", "n": "x"}
         assert load("k: |+\n\nn: x") == {"k": "\n", "n": "x"}
 
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("k: |\n   \nn: x", {"k": "", "n": "x"}),
+            ("k: >-\n \n    \n  \nn: x", {"k": "", "n": "x"}),
+            ("k: |+\n   \n  \nn: x", {"k": "\n\n", "n": "x"}),
+            ("k: |\n   \n# c\nn: x", {"k": "", "n": "x"}),
+            ("k: |\n   \n...\n", {"k": ""}),
+            ("- |\n    \n- x", ["", "x"]),
+            ("o:\n  k: |\n      \n  n: x\nm: y", {"o": {"k": "", "n": "x"}, "m": "y"}),
+            ("o:\n  k: |\n      \nm: y", {"o": {"k": ""}, "m": "y"}),
+        ],
+    )
+    def test_blank_lines_alone_are_not_content(self, text, expected):
+        # The content line that follows is outside the scalar, so the longest blank
+        # line gives its indentation (YAML 1.2.2 §8.1.1.1, SPEC §9.4 rule 4).
+        assert load(text) == expected
+
+    def test_indentation_indicator_makes_longer_blank_lines_content(self):
+        assert load("k: |1\n   \nn: x") == {"k": "  \n", "n": "x"}
+
     def test_spaces_beyond_indentation_are_content(self):
         assert load("k: |\n  a\n     \n  b\n") == {"k": "a\n   \nb\n"}
 
