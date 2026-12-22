@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .comments import (
+    BlockTail,
     CommentedMap,
     CommentedSeq,
     Document,
@@ -94,10 +95,9 @@ class _Builder:
         self.flow_ranges: dict[int, list[tuple[int, float]]] = {}
         self.ends: dict[int, int] = {}  # line -> where the content on it ends
         self.body: set[int] = set()  # lines inside a value, whose comments are not kept
-        self.blank_ok: set[int] = set()  # blank lines after a clip or strip body
         self.memo: dict[int, object] = {}  # snapshots of the collections built
-        #: For each block scalar: its last raw line and (column of its lines, keep).
-        self.block_last: dict[int, tuple[int, tuple[int, bool] | None]] = {}
+        #: For each block scalar: its last raw line, and what may not follow it.
+        self.block_last: dict[int, tuple[int, BlockTail | None]] = {}
         #: Lines between a key or '-' and its value on a later line: their comments
         #: are not kept (API.md, "Round-trip mode").
         self.between: set[int] = set()
@@ -112,11 +112,11 @@ class _Builder:
         memo = self.memo
         document.original = snapshot(data, memo)
         document.root = Entry(original=document.original, loaded=data)
-        end_line, end_column = root.end_line, root.end_column
+        end_line, end_column, tail = root.end_line, root.end_column, None
         if isinstance(root, ScalarNode) and root.style in ("|", ">"):
-            self.mark_body(root)
-            end_line, end_column = self.block_last[id(root)][0], -1
-        document.root.source = Span(root.line, root.line, end_line + 1, None)
+            end_line, tail = self.block_last[id(root)]
+            end_column = -1
+        document.root.source = Span(root.line, root.line, end_line + 1, tail)
         document.region = (root.line, root.column, end_line, end_column)
         self.describe(document.root, root)
         if isinstance(data, (CommentedMap, CommentedSeq)):
@@ -132,7 +132,7 @@ class _Builder:
     # -- where each entry was ------------------------------------------------------
 
     def spans(self, memo: dict[int, object]) -> None:
-        last: dict[int, tuple[int, tuple[int, bool] | None]] = {}
+        last: dict[int, tuple[int, BlockTail | None]] = {}
         for anchor in sorted(self.anchors, key=lambda a: -a.depth):
             assert anchor.value is not None
             end, tail = self.last_line(anchor.value, last)
@@ -140,8 +140,8 @@ class _Builder:
             anchor.entry.source = Span(start, anchor.line, end + 1, tail)
 
     def last_line(
-        self, node: Node, last: dict[int, tuple[int, tuple[int, bool] | None]]
-    ) -> tuple[int, tuple[int, bool] | None]:
+        self, node: Node, last: dict[int, tuple[int, BlockTail | None]]
+    ) -> tuple[int, BlockTail | None]:
         """The last raw line a value takes up, and its block-scalar tail."""
         if isinstance(node, ScalarNode):
             if node.style in ("|", ">"):
@@ -161,8 +161,9 @@ class _Builder:
         last[id(node)] = (end, tail)
         return end, tail
 
-    def scalar(self, node: ScalarNode) -> Scalar:
-        self.mark_end(node)
+    def scalar(self, node: ScalarNode, n: int) -> Scalar:
+        """A scalar's value; ``n`` is the indentation of its parent."""
+        self.mark_end(node, n)
         if node.style in ("plain", ""):
             return plain_value(node.value)
         if node.style == "|":
@@ -189,7 +190,8 @@ class _Builder:
 
     def value(self, node: Node, depth: int, parent: int | None) -> object:
         if isinstance(node, ScalarNode):
-            return self.scalar(node)
+            around = self.collections.get(parent) if parent is not None else None
+            return self.scalar(node, around[2] if around is not None else -1)
         if isinstance(node, SequenceNode):
             seq = CommentedSeq()
             fmt = seq.yays_format
@@ -226,7 +228,7 @@ class _Builder:
         else:
             self.collections[id(node)] = (node, mapping.yays_format, node.column, parent)
         for key_node, value_node in node.pairs:
-            key = self.scalar(key_node)
+            key = self.scalar(key_node, node.column)
             child = self.value(value_node, depth + 1, id(node))
             dict.__setitem__(mapping, key, child)
             entry = mapping.yays_entries[key] = Entry(
@@ -293,14 +295,14 @@ class _Builder:
         if column > self.ends.get(line, 0):
             self.ends[line] = column
 
-    def mark_end(self, node: ScalarNode) -> None:
+    def mark_end(self, node: ScalarNode, n: int) -> None:
         if node.style in ("|", ">"):
             header = node.column
             text = self.lines[node.line]
             while header < len(text) and text[header] in _HEADER:
                 header += 1
             self.mark(node.line, header)
-            self.mark_body(node)
+            self.mark_body(node, n)
         elif node.style != "":
             self.mark(node.end_line, node.end_column)
             if node.end_line > node.line:
@@ -308,19 +310,33 @@ class _Builder:
                 self.mark(node.line, len(self.lines[node.line]))
                 self.body.update(range(node.line + 1, node.end_line))
 
-    def mark_body(self, node: ScalarNode) -> None:
+    def mark_body(self, node: ScalarNode, n: int) -> None:
         first, stop = node.line + 1, min(node.end_line, len(self.lines))
-        keep = "+" in self.lines[node.line][node.column : node.column + 3]
+        header = self.lines[node.line][node.column : node.column + 3]
+        keep = "+" in header
+        rows = self.lines[first:stop]
+        filled = next((row for row in rows if row.strip(" ")), None)
+        indicator = next((int(char) for char in header if char.isdigit()), None)
+        if indicator is not None:
+            column = n + indicator
+        elif filled is not None:
+            column = len(filled) - len(filled.lstrip(" "))
+        else:
+            column = n + 1  # empty: any more indented line would be its first
+        empty = filled is None and indicator is None
         last = stop - 1
+        # Its blank lines at the end are not its text; one with more spaces is.
         while not keep and last >= first and not self.lines[last].strip(" "):
-            self.blank_ok.add(last)
+            if len(self.lines[last]) > column and not empty:
+                break
             last -= 1
         self.body.update(range(first, last + 1))
-        filled = next(
-            (self.lines[k] for k in range(first, last + 1) if self.lines[k].strip(" ")), None
+        unbroken = (
+            first <= last == len(self.lines) - 1
+            and "-" not in header
+            and not self.source.text.endswith("\n")
         )
-        column = len(filled) - len(filled.lstrip(" ")) if filled is not None else node.column + 1
-        self.block_last[id(node)] = (max(last, node.line), (column, keep))
+        self.block_last[id(node)] = (max(last, node.line), BlockTail(column, keep, unbroken))
 
     def fold_lines(self, node: ScalarNode) -> list[str | None] | None:
         """The content lines of a folded scalar as loaded, or None when an
@@ -362,10 +378,15 @@ class _Builder:
                 value_ends[anchor.value_end_line] = anchor
         pending: list[tuple[int, int | None]] = []  # (line, comment column or None for blank)
         previous: _Anchor | None = None
+        ended = False
         for ln, text in enumerate(self.lines):
             if ln in self.body or ln in self.between:
                 continue
             if is_marker(text):
+                if is_marker(text, "...") and previous is not None:
+                    # What follows the marker belongs to no collection inside the root.
+                    self.flush(pending, previous, None, root_format)
+                    pending, ended = [], True
                 continue
             stripped = text.strip(" \t")
             if not stripped:
@@ -391,7 +412,11 @@ class _Builder:
                 inner = previous
                 if not inner.value_below:
                     inner.entry.eol = Eol(text[col:].rstrip(), col - inner.column)
-        self.flush(pending, previous, None, root_format)
+        if ended:
+            lines = [self.line_of(ln, col, 0) for ln, col in pending]
+            self.before(None, lines, root_format, [ln for ln, _ in pending])
+        else:
+            self.flush(pending, previous, None, root_format)
 
     def flush(
         self,
@@ -414,11 +439,13 @@ class _Builder:
                 blanks.append(ln)
                 continue
             # By column: no further than the next entry, it is that entry's; else
-            # the deepest closing collection it lines up with (API.md).
+            # the deepest closing collection it lines up with, of those that no
+            # comment line before it has closed (API.md).
             if following is not None and col <= following.column:
-                target = None
-            else:
-                target = next((c for c in closing if c[2] <= col), None)
+                closing = []
+            while closing and closing[0][2] > col:
+                del closing[0]
+            target = closing[0] if closing else None
             fmt, base = (target[1], target[2]) if target else (None, -1)
             lines = [Line("", 0) for _ in blanks] + [self.line_of(ln, col, base)]
             groups.append((fmt, [*blanks, ln], lines))

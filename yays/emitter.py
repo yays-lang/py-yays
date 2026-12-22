@@ -3,10 +3,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
-from .comments import Document, Entry, Eol, Format, Line, Span
+from .comments import BlockTail, Document, Entry, Eol, Format, Line, Span
 from .error import RepresenterError
 from .parser import MAX_KEY_LENGTH, Parser
 from .representer import Tree
@@ -102,6 +103,18 @@ def _key_length_check(written: str) -> str:
     return written
 
 
+class _AfterBlock(NamedTuple):
+    """Where a block scalar was written, for the comment and blank lines after it."""
+
+    #: The index in the output of the line after it.
+    index: int
+    #: The column its content lines start at, and whether it keeps trailing breaks.
+    column: int
+    keep: bool
+    #: The raw line that follows it in the document, if it was written back as read.
+    following: int | None = None
+
+
 class _YaysEmitter:
     def __init__(self, options: EmitOptions, formats: Formats | None = None) -> None:
         self.options = options
@@ -114,9 +127,13 @@ class _YaysEmitter:
         self.doc: Document | None = found[0] if found else None
         self.doc_same: bool = bool(found and found[1])
         self.explicit = options.explicit
-        #: Where the last block scalar ended: (index of the line after it in the
-        #: output, the column its lines start at, whether it keeps trailing breaks).
-        self.after_block: tuple[int, int, bool] | None = None
+        #: A setting removes the document's `...` line.
+        self.unmarked = "explicit_end" in self.explicit and not options.explicit_end
+        #: The last block scalar written, with any blank lines after it.
+        self.after_block: _AfterBlock | None = None
+        #: Whether the document's last line, a block scalar's without a line break,
+        #: got a line after it: the scalar is then written anew (``document``).
+        self.continued = self.close_last = False
         indent = options.indent
         self.step = indent if isinstance(indent, int) and 1 < indent < 10 else 2
         #: ruamel.yaml writes a scalar or flow item at its item column; PyYAML one
@@ -376,30 +393,36 @@ class _YaysEmitter:
 
     # -- comments (round-trip mode) -------------------------------------------------
 
-    def block_lines(self, head: str, lines: list[str], out: list[str], indent: int) -> None:
-        """Append a block scalar's lines and remember where it ended."""
+    def block_lines(self, head: str, lines: list[str], out: list[str], n: int, indent: int) -> None:
+        """Append a block scalar's lines, which start at ``indent`` or where its
+        indicator says, counted from ``n``, and remember where it ended."""
         out.extend(lines)
-        if lines or head[:1] in ("|", ">"):
-            self.after_block = (len(out), indent, "+" in head)
+        if lines:
+            indicator = head.strip("|>+-")
+            column = n + int(indicator) if indicator else indent
+            self.after_block = _AfterBlock(len(out), column, "+" in head)
+
+    def outside_block(self, out: list[str]) -> _AfterBlock | None:
+        """The block scalar that the next line written would follow, if any."""
+        block = self.after_block
+        return block if block is not None and block.index == len(out) else None
 
     def comment_lines(self, lines: list[Line], base: int, out: list[str]) -> None:
         """Write comment and blank lines, each at its column relative to ``base``
         (or absolute), never left of column 0. Right after a block scalar, a
         comment line goes left of the scalar's lines and a keep scalar gets no
         blank lines, so neither is read as part of it (API.md, "Dumping")."""
-        guard = self.after_block if self.after_block and self.after_block[0] == len(out) else None
         for line in lines:
+            block = self.outside_block(out)
             if not line.text:
-                if guard is not None and guard[2]:
-                    continue
-                out.append("")
-                if guard is not None:
-                    guard = (len(out), guard[1], guard[2])
+                if block is None or not block.keep:
+                    out.append("")
+                    if block is not None:
+                        self.after_block = block._replace(index=len(out), following=None)
                 continue
             column = line.column if line.absolute else base + line.column
-            if guard is not None:
-                column = min(column, guard[1] - 1)
-                guard = None
+            if block is not None:
+                column = min(column, block.column - 1)
             out.append(" " * max(column, 0) + line.text)
 
     @staticmethod
@@ -445,7 +468,7 @@ class _YaysEmitter:
         elif not isinstance(value, (dict, list)):
             head, lines = self.block_scalar_or_inline(value, n, n + self.map_indent)
             out.append(f"{prefix} {head}")
-            self.block_lines(head, lines, out, n + self.map_indent)
+            self.block_lines(head, lines, out, n, n + self.map_indent)
         elif not value or self.use_flow(value):
             out.extend(self.flow(value, f"{prefix} ", n, keep_text))
         elif isinstance(value, dict):
@@ -478,7 +501,7 @@ class _YaysEmitter:
         elif not isinstance(value, (dict, list)):
             head, lines = self.block_scalar_or_inline(value, dash, col)
             out.append(f"{inline}{head}")
-            self.block_lines(head, lines, out, col)
+            self.block_lines(head, lines, out, dash, col)
         elif not value or self.use_flow(value):
             out.extend(self.flow(value, inline, dash, keep_text))
         elif entry is not None and entry.eol is not None:
@@ -496,9 +519,13 @@ class _YaysEmitter:
 
     # -- writing back (round-trip mode) ------------------------------------------------
 
-    def raw(self, start: int, stop: int, out: list[str]) -> None:
+    def raw(self, start: int, stop: int, out: list[str], tail: BlockTail | None = None) -> None:
+        """Write lines of the document as read; ``tail``: the block scalar they end
+        with, if any."""
         assert self.doc is not None
         out.extend(_Raw(line) for line in self.doc.raw[start:stop])
+        if tail is not None:
+            self.after_block = _AfterBlock(len(out), tail.column, tail.keep, stop)
 
     def raw_entry(
         self, span: Span, out: list[str], col: int, lead: str | None, compact: bool
@@ -506,42 +533,50 @@ class _YaysEmitter:
         """Write an unchanged entry's lines. In a compact collection, the key line's
         text before ``col`` is the item's: ``lead`` there, or spaces."""
         assert self.doc is not None
-        self.raw_before(span, out)
+        self.raw_comments(range(span.start, span.key), out)
         if compact or lead is not None:
             line = self.doc.raw[span.key]
             out.append(_Raw((lead if lead is not None else " " * col) + line[col:]))
-            self.raw(span.key + 1, span.stop, out)
+            self.raw(span.key + 1, span.stop, out, span.block_tail)
         else:
-            self.raw(span.key, span.stop, out)
-        if span.block_tail is not None:
-            self.after_block = (len(out), span.block_tail[0], span.block_tail[1])
+            self.raw(span.key, span.stop, out, span.block_tail)
 
-    def raw_before(self, span: Span, out: list[str]) -> None:
-        """Write the comment and blank lines before an entry as read, except right
-        after a block scalar, where they must not be read as part of it: no blank
-        lines after a keep scalar, and the first comment line left of its lines."""
+    def raw_comments(self, numbers: Iterable[int], out: list[str]) -> None:
+        """Write comment and blank lines of the document (and what follows its root)
+        as read, except right after a block scalar that they did not follow there,
+        where they must not be read as part of it: no blank lines after a keep
+        scalar, none longer than its indentation, and the first comment line left of
+        its lines (API.md, "Dumping")."""
         assert self.doc is not None
-        guard = self.after_block if self.after_block and self.after_block[0] == len(out) else None
-        for line in self.doc.raw[span.start : span.key]:
-            if guard is None:
-                out.append(_Raw(line))
-                continue
+        for number in numbers:
+            line = self.doc.raw[number]
+            block = self.outside_block(out)
             text = line.rstrip("\r\n")
-            if not text.strip():
-                if not guard[2]:
-                    out.append(_Raw(line))
-                    guard = (len(out), guard[1], guard[2])
-                continue
-            column = len(text) - len(text.lstrip(" \t"))
-            out.append(
-                _Raw(" " * min(column, guard[1] - 1) + text.lstrip(" \t") + line[len(text) :])
-            )
-            guard = None
+            if self.unmarked and is_marker(text, "..."):
+                continue  # it no longer ends a block scalar before the next lines
+            comment = text.lstrip(" \t")
+            as_read = block is not None and number == block.following
+            if block is not None and not as_read:
+                if comment:
+                    column = min(len(text) - len(comment), block.column - 1)
+                    line = " " * column + comment + line[len(text) :]
+                elif block.keep:
+                    continue
+                elif len(text) > block.column:
+                    line = line[len(text) :]
+            out.append(_Raw(line))
+            if block is not None and not comment:
+                self.after_block = block._replace(
+                    index=len(out), following=number + 1 if as_read else None
+                )
 
     def fits(self, entry: Entry, value: Tree) -> bool:
         """Whether the settings the program set leave an unchanged entry's lines as
         they are (API.md, "Settings that win")."""
         span, explicit = entry.source, self.explicit
+        if self.close_last and span is not None and span.block_tail is not None:
+            if span.block_tail.unbroken:
+                return False
         if isinstance(value, (dict, list)) and value and entry.value_style == "block":
             # A block collection is judged entry by entry when a setting could
             # change something inside it.
@@ -647,11 +682,10 @@ class _YaysEmitter:
     ) -> None:
         """A collection's end comment lines: as read when written back (the root's
         are in the document's tail), otherwise by the settings."""
-        if fmt is None or (root and raw_ok):
+        if fmt is None or root:
             return
         if raw_ok and fmt.end_lines and not fmt.start_dirty:
-            for ln in sorted(fmt.end_lines):
-                self.raw(ln, ln + 1, out)
+            self.raw_comments(sorted(fmt.end_lines), out)
         else:
             self.comment_lines(fmt.end, column, out)
 
@@ -701,7 +735,7 @@ class _YaysEmitter:
             raw_ok = False
             tokens = keep_text
         pad = " " * col
-        if fmt is not None and (fmt.start_dirty or not raw_ok):
+        if fmt is not None and (fmt.start_dirty or not (raw_ok or root)):
             self.comment_lines(fmt.start, col, out)
         previous: int | None = None
         for index, (key, item) in enumerate(value.items()):
@@ -782,7 +816,7 @@ class _YaysEmitter:
         else:
             raw_ok = False
             tokens = keep_text
-        if fmt is not None and (fmt.start_dirty or not raw_ok):
+        if fmt is not None and (fmt.start_dirty or not (raw_ok or root)):
             self.comment_lines(fmt.start, dash, out)
         previous: int | None = None
         for index, item in enumerate(value):
@@ -799,7 +833,7 @@ class _YaysEmitter:
                 if below.line == span.key:
                     # A compact collection: the '-' and what precedes the first entry.
                     assert self.doc is not None
-                    self.raw_before(span, out)
+                    self.raw_comments(range(span.start, span.key), out)
                     line = self.doc.raw[span.key]
                     head = (lead if lead is not None else " " * dash) + line[dash : below.column]
                     if isinstance(item, dict):
@@ -827,6 +861,15 @@ class _YaysEmitter:
         self.end(fmt, raw_ok, root, dash, out)
 
     def document(self, tree: Tree) -> str:
+        text = self.layout(tree)
+        if self.continued:
+            # A line after the document's last one would give the block scalar there a
+            # line break its value does not have: write that entry by the settings.
+            self.close_last, self.after_block = True, None
+            text = self.layout(tree)
+        return text
+
+    def layout(self, tree: Tree) -> str:
         doc = self.doc
         keep = doc is not None and self.doc_same
         if doc is not None:
@@ -844,10 +887,14 @@ class _YaysEmitter:
             ):
                 return self.write_back(tree, doc, fmt)
             root = doc.root
-            if keep and root is not None and root.value_style != "block":
-                if self.fits(root, tree):
+            if keep and root is not None and root.source and root.value_style != "block":
+                span = root.source
+                if self.fits(root, tree) and not self.needs_marker(span, doc):
                     # An unchanged scalar or flow root that no setting governs.
-                    return self.join(self.marked([_Raw(line) for line in doc.raw], doc), doc)
+                    out: list[str] = []
+                    self.raw(0, span.stop, out, span.block_tail)
+                    self.raw_comments(range(span.stop, len(doc.raw)), out)
+                    return self.join(self.marked(out, doc), doc)
                 # A setting rewrites it: in place, keeping the lines around it.
                 new = self.written(tree, keep)
                 block = (
@@ -865,6 +912,13 @@ class _YaysEmitter:
             out.append("...")
         return "\n".join(out) + "\n"
 
+    def needs_marker(self, span: Span, doc: Document) -> bool:
+        """Whether only a `...` that a setting removes keeps the comments after a
+        root block scalar out of it: its content starts in the first column."""
+        tail = span.block_tail
+        after = doc.raw[span.stop :]
+        return self.unmarked and tail is not None and tail.column <= 0 and "#" in "".join(after)
+
     def written(self, tree: Tree, keep: bool) -> list[str]:
         """The root's lines as the settings write it; ``keep``: unchanged, so its
         scalars keep their text where no setting governs them."""
@@ -879,7 +933,7 @@ class _YaysEmitter:
         else:
             head, lines = self.block_scalar_or_inline(tree, -1, self.map_indent)
             out.append(head)
-            out.extend(lines)
+            self.block_lines(head, lines, out, -1, self.map_indent)
         return out
 
     def splice(self, doc: Document, new: list[str], block: bool) -> list[str]:
@@ -888,6 +942,7 @@ class _YaysEmitter:
         lines of their own if ``new`` is a block (API.md, "Settings that win")."""
         line, column, end_line, end_column = doc.region
         raw = doc.raw
+        last_block = self.outside_block(new)
         header_comment = ""
         if doc.root is not None and doc.root.value_style in ("|", ">"):
             # A block scalar's header line: its comment stays on the new header.
@@ -909,7 +964,8 @@ class _YaysEmitter:
             middle[-1] += after
         out: list[str] = [_Raw(text) for text in raw[:line]]
         out.extend(middle)
-        out.extend(_Raw(text) for text in raw[end_line + 1 :])
+        self.after_block = last_block and last_block._replace(index=len(out))
+        self.raw_comments(range(end_line + 1, len(raw)), out)
         return out
 
     def marked(self, out: list[str], doc: Document) -> list[str]:
@@ -940,7 +996,6 @@ class _YaysEmitter:
         """A loaded root block collection: its head and tail lines as read, its
         entries as :meth:`mapping` and :meth:`sequence` write them back."""
         head = [_Raw(line) for line in doc.raw[: doc.head]]
-        tail = [_Raw(line) for line in doc.raw[doc.tail :]]
         if fmt.start_dirty:
             head = [line for line in head if is_marker(line.rstrip("\r\n"), "---")]
         out: list[str] = list(head)
@@ -948,7 +1003,7 @@ class _YaysEmitter:
             self.mapping(tree, 0, out, raw_ok=True, root=True)
         else:
             self.sequence(tree, 0, out, raw_ok=True, root=True)
-        out.extend(tail)
+        self.raw_comments(range(doc.tail, len(doc.raw)), out)
         return self.join(self.marked(out, doc), doc)
 
     def join(self, out: list[str], doc: Document) -> str:
@@ -961,6 +1016,7 @@ class _YaysEmitter:
         for line in out:
             if parts and not parts[-1].endswith("\n"):
                 parts[-1] += newline  # a line written back without a break, followed by more
+                self.continued = True
             if isinstance(line, _Raw):
                 text = str(line)
                 if lf and text.endswith("\r\n"):

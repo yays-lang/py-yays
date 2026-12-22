@@ -13,7 +13,7 @@ import time
 import pytest
 
 import yays
-from helpers import load, typed
+from helpers import load, plain, typed
 from test_roundtrip import random_data
 
 pytestmark = pytest.mark.filterwarnings("ignore::yays.CastWarning")
@@ -331,6 +331,28 @@ class TestPlacement:
         del deeper["a"]["b"]
         assert text_of(y, deeper) == "a:\n  x: 0\nd: 2\n"
 
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("a:\n  b: 1\n# r\n  # n\n", "a:\n  b: 1\n  c: 2\n# r\n  # n\n"),
+            (
+                "a:\n  b: 1\n  # e\n# d\n\n  # n\nd: 1\n",
+                "a:\n  b: 1\n  c: 2\n  # e\n# d\n\n  # n\nd: 1\n",
+            ),
+            (
+                "a:\n  b:\n    x: 1\n  # b\n    # n\nd: 1\n",
+                "a:\n  b:\n    x: 1\n  c: 2\n  # b\n    # n\nd: 1\n",
+            ),
+        ],
+    )
+    def test_comment_line_deeper_than_the_one_before_it(self, text, expected):
+        # A collection that a comment line has closed takes no later one, so the
+        # lines keep their order and each is written once.
+        y = rt()
+        data = y.load(text)
+        data["a"]["c"] = 2
+        assert text_of(y, data) == expected
+
     def test_comment_lines_inside_an_item_mapping(self):
         y = rt()
         text = "- a: 1\n  # about b\n  b: 2\n"
@@ -602,7 +624,7 @@ class TestDumping:
                         if rng.random() < 0.5:
                             target[key] = random_data(rng)
                 out = text_of(y, data)
-                assert typed(load(out)) == typed(load(text_of(yays.YAML(typ="safe"), data))), out
+                assert typed(load(out)) == typed(plain(data)), out
 
 
 SPELLINGS = (

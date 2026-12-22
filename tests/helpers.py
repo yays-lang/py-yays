@@ -39,6 +39,16 @@ def typed(value: object, in_order: bool = True) -> object:
     return (type(value).__name__, repr(value))
 
 
+def plain(value: object) -> object:
+    """``value`` as built-in types, so that what a round-trip dump writes is checked
+    against the data itself, not against another round-trip dump."""
+    if isinstance(value, dict):
+        return {plain(key): plain(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [plain(item) for item in value]
+    return str(value) if isinstance(value, str) else value
+
+
 def rejects(
     text: object, match: str, cls: type[Exception] = yays.YAMLError, **kwds: object
 ) -> Exception:

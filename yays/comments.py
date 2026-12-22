@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
 from .scalarstring import ScalarString
 
@@ -58,6 +58,18 @@ class Eol:
     absolute: bool = False
 
 
+class BlockTail(NamedTuple):
+    """The block scalar that an entry's lines end with."""
+
+    #: The column its content lines start at.
+    column: int
+    #: It keeps trailing line breaks (``|+``, ``>+``).
+    keep: bool
+    #: Its last line is the document's last and has no line break, which its value
+    #: would gain from a line after it.
+    unbroken: bool
+
+
 @dataclass
 class Span:
     """Where an entry was in the document it was loaded from: raw lines
@@ -67,10 +79,9 @@ class Span:
     start: int
     key: int
     stop: int
-    #: If its lines end with a block scalar's: the column of that scalar's lines,
-    #: and whether it keeps trailing breaks; comment lines written after it must
+    #: The block scalar its lines end with, if any: what is written after it must
     #: not be read as part of it.
-    block_tail: tuple[int, bool] | None = None
+    block_tail: BlockTail | None = None
 
 
 @dataclass

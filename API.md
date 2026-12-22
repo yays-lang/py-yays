@@ -468,7 +468,9 @@ entry are written.
   entries it is indented at least as far as, and is written after that
   collection's last entry. An entry's column is its key's, or its `-`'s for a
   sequence item, so in `s:` then `- x` then `# about b` then `b: 1` the comment
-  belongs to `b`. ruamel.yaml always gives such a line to the nested collection.
+  belongs to `b`. A collection that a comment line does not belong to has ended
+  there: a later, deeper line belongs to the same owner as that line, or to one
+  further out. ruamel.yaml always gives such a line to the nested collection.
 - *Head comments*: the comment lines and blank lines before the first entry of
   the document belong to the root collection, not to its first entry, so
   deleting that entry keeps them, as in ruamel.yaml.
@@ -482,8 +484,9 @@ ruamel.yaml: a comment after a key or `-` whose scalar or flow value is on the
 next line, and the comment lines between them (the value is written on the
 key's line); comments inside a flow collection, and in the head or tail of a
 document whose root is a flow collection or a scalar the program changed;
-comments on the `---` and `...` lines. (An unchanged root that a setting
-rewrites keeps the lines around it: see "Settings that win".)
+comments on the `---` and `...` lines. Comments after `...` are then written before
+it. (An unchanged root that a setting rewrites keeps the lines around it: see
+"Settings that win".)
 
 **Styles kept**: each collection's flow or block style; each block scalar's
 style (`|` or `>`), and for a folded scalar the places its lines were folded,
@@ -613,11 +616,14 @@ comments and styles; the PyYAML-style functions refuse them with
 `RepresenterError`, as they refuse every subclass (DESIGN.md). Output is always
 YAYS (SPEC §12): a style that cannot represent a changed value is replaced by
 one that can, a comment is always written after whitespace (SPEC §5), and a
-comment or blank line right after a block scalar is written where it cannot be
-read as part of it: a comment line left of the scalar's lines, and no blank
-lines after a keep (`|+`, `>+`) scalar. A comment given to a method is one line
-per line of its text; an end-of-line comment with a line break raises
-`ValueError`.
+comment or blank line that comes to stand right after a block scalar is written
+where it cannot be read as part of it: a comment line goes left of the scalar's
+lines, a blank line loses its spaces if they reach past the scalar's indentation,
+and no blank lines are written after a keep (`|+`, `>+`) scalar. A block scalar
+that ends the document without a final line break is written by the settings once a
+line follows it, since its last line would gain a break that its value does not
+have; so is a moved entry that holds it. A comment given to a method is one line per
+line of its text; an end-of-line comment with a line break raises `ValueError`.
 
 ## Module attributes
 
