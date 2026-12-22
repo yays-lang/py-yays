@@ -362,10 +362,15 @@ class _Builder:
                 value_ends[anchor.value_end_line] = anchor
         pending: list[tuple[int, int | None]] = []  # (line, comment column or None for blank)
         previous: _Anchor | None = None
+        ended = False
         for ln, text in enumerate(self.lines):
             if ln in self.body or ln in self.between:
                 continue
             if is_marker(text):
+                if is_marker(text, "...") and previous is not None:
+                    # What follows the marker belongs to no collection inside the root.
+                    self.flush(pending, previous, None, root_format)
+                    pending, ended = [], True
                 continue
             stripped = text.strip(" \t")
             if not stripped:
@@ -391,7 +396,11 @@ class _Builder:
                 inner = previous
                 if not inner.value_below:
                     inner.entry.eol = Eol(text[col:].rstrip(), col - inner.column)
-        self.flush(pending, previous, None, root_format)
+        if ended:
+            lines = [self.line_of(ln, col, 0) for ln, col in pending]
+            self.before(None, lines, root_format, [ln for ln, _ in pending])
+        else:
+            self.flush(pending, previous, None, root_format)
 
     def flush(
         self,
