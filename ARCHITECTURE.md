@@ -66,8 +66,8 @@ covers how py-yays realizes it in Python. In particular:
    value of its type (SPEC §11.2), and every other scalar is a `str`. It logs each
    scalar that YAML 1.1 reads differently (SPEC §11.3), rejects duplicate keys, compared by
    value (SPEC §3.2), citing the second key's position, and rejects what Python cannot
-   hold (SPEC §13.4). For `BaseLoader` it then builds the data again with every scalar
-   as its text, so the same documents are accepted.
+   hold (SPEC §13.4). For `BaseLoader` it builds the data with every scalar as its
+   text after the same check for duplicate keys, without Python's limits.
 6. **Composing.** `compose` runs steps 1 to 5, so it accepts, rejects and
    reports exactly as `load` does, then converts the tree into the public node
    classes of `nodes.py`, with YAYS's tags and PyYAML's marks, and discards the
@@ -222,8 +222,8 @@ Every source file starts with `# SPDX-License-Identifier: LGPL-3.0-or-later`.
   trip uses seeded random data built from awkward strings, in both modes and
   with several options, and checks json-mode output with `json.loads`. The
   `>>>` examples in USAGE.md run as doctests.
-- Reference parsers: dumper output is loaded with PyYAML's `BaseLoader` (YAML
-  1.1) and composed with ruamel.yaml's pure-Python parser (YAML 1.2), and a
-  corpus of valid documents is compared with ruamel.yaml node by node
+- Reference parsers: dumper output is loaded with PyYAML (YAML 1.1) and
+  with ruamel.yaml's pure-Python parser (YAML 1.2), and a
+  corpus of valid documents is compared with ruamel.yaml, types included
   (`tests/test_ruamel.py`, which also lists ruamel.yaml's known deviations).
   Both are optional test dependencies; their tests are skipped without them.

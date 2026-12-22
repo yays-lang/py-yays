@@ -230,7 +230,7 @@ Values outside these limits raise `ValueError`.
 
 | Classes | py-yays |
 |---------|--------|
-| `BaseLoader`, `SafeLoader`, `FullLoader`, `Loader`, `UnsafeLoader` | All but `BaseLoader` load YAYS the same way. `BaseLoader` loads every scalar as a `str` with the text it was written with, null and empty values too (`"null"`, `""`), as PyYAML's does, and logs no YAML 1.1 differences; it accepts the same documents, except that `1` and `"1"` in one mapping are an error (SPEC §11.1). Constructor: `Loader(stream, *, allow_surrogate_pairs=True)`; methods `check_data()`, `get_data()`, `get_single_data()`, `check_node()`, `get_node()`, `get_single_node()` and `dispose()`, as PyYAML's. A Loader reads its one document once, as data or as a node: then `check_data()` and `check_node()` return `False`, and a second `get_*` call raises `ValueError`. |
+| `BaseLoader`, `SafeLoader`, `FullLoader`, `Loader`, `UnsafeLoader` | All but `BaseLoader` load YAYS the same way. `BaseLoader` loads every scalar as a `str` with the text it was written with, null and empty values too (`"null"`, `""`), as PyYAML's does, and logs no YAML 1.1 differences; it refuses `1` beside `"1"` in one mapping (SPEC §11.1), and accepts what only Python's types cannot hold (`1` beside `true`, `1e999`). Constructor: `Loader(stream, *, allow_surrogate_pairs=True)`; methods `check_data()`, `get_data()`, `get_single_data()`, `check_node()`, `get_node()`, `get_single_node()` and `dispose()`, as PyYAML's. A Loader reads its one document once, as data or as a node: then `check_data()` and `check_node()` return `False`, and a second `get_*` call raises `ValueError`. |
 | `BaseDumper`, `SafeDumper`, `Dumper` | All write YAYS the same way. Constructor: `Dumper(stream, **kwds)`, with the keywords above. |
 | `CBaseLoader`, `CSafeLoader`, `CFullLoader`, `CLoader`, `CUnsafeLoader`, `CBaseDumper`, `CSafeDumper`, `CDumper` | Aliases of the classes above, so `from yaml import CSafeLoader` keeps working. py-yays has no C extension, and `__with_libyaml__` is `False`. |
 
@@ -489,7 +489,7 @@ style (`|` or `>`), and for a folded scalar the places its lines were folded,
 while its text is unchanged; each null's spelling (`null`, `~`, `Null`, `NULL`
 or empty); the text of each number, boolean and null that is a key or an unchanged
 item, also where the value or the flow collection around it changed (`0x1F: a`, and
-`3.10` in `[3.10, 3.11]`); and with `preserve_quotes` each quoted scalar's and quoted key's
+`3.10` in `[3.10, 3.11]`), and so for an unquoted string (`on: push`); and with `preserve_quotes` each quoted scalar's and quoted key's
 quotes.
 
 A plain or quoted scalar on several lines (SPEC §9.6) loads as its folded text, a
