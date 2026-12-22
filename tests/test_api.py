@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import doctest
 import io
+import json
 import pathlib
 import re
 import warnings
@@ -12,7 +13,9 @@ import warnings
 import pytest
 
 import yays
-from helpers import load
+from helpers import load, reports, typed
+
+yaml = pytest.importorskip("yaml")
 
 LOADERS = [
     yays.BaseLoader,
@@ -41,14 +44,41 @@ pytestmark = pytest.mark.filterwarnings("ignore::yays.CastWarning")
 class TestLoading:
     @pytest.mark.parametrize("loader", LOADERS)
     def test_every_loader_loads_yays(self, loader):
-        assert yays.load("a: 1\nb: null", loader) == {"a": "1", "b": None}
+        if issubclass(loader, yays.SafeLoader):
+            assert yays.load("a: 1\nb: null", loader) == {"a": 1, "b": None}
+        else:  # test_base_loader
+            assert yays.load("a: 1\nb: null", loader) == {"a": "1", "b": "null"}
+
+    def test_base_loader(self):
+        """As PyYAML's: every scalar is its text (SPEC §11.1)."""
+        text = "1: 0x1F\n'q': ~\nn:\nt: [true, yes, 2026-12-22, 'x', \"\\t\", {.5: 1e3}]\n"
+        with reports() as (caught, records):
+            data = yays.load(text, yays.BaseLoader)
+        assert data == yaml.load(text, yaml.BaseLoader)
+        assert data["1"] == "0x1F" and data["n"] == ""
+        assert not caught and not records
+
+    @pytest.mark.parametrize(
+        ("text", "match"),
+        [
+            ("1: a\n01: b", r"duplicate key 1 \(SPEC §3\.2\)"),
+            ("null: a\n~: b", r"duplicate key None \(SPEC §3\.2\)"),
+            ("1: a\nx: b\n'1': c", r"same string '1' \(SPEC §11\.1\)"),
+        ],
+    )
+    def test_base_loader_rejects(self, text, match):
+        for function in (yays.load, yays.compose):
+            with pytest.raises(yays.ConstructorError, match=match):
+                function(text, yays.BaseLoader)
+        # Different keys in YAYS and as text, though equal in Python.
+        assert yays.load("1: a\ntrue: b", yays.BaseLoader) == {"1": "a", "true": "b"}
 
     def test_loader_is_required(self):
         with pytest.raises(TypeError):
             yays.load("a: b")  # type: ignore[call-arg]
 
     def test_full_and_unsafe_load(self):
-        assert yays.full_load("a: 1") == yays.unsafe_load("a: 1") == {"a": "1"}
+        assert yays.full_load("a: 1") == yays.unsafe_load("a: 1") == {"a": 1}
 
     def test_load_all_yields_one_document(self):
         assert list(yays.safe_load_all("a: b")) == [{"a": "b"}]
@@ -96,7 +126,7 @@ class TestDumping:
         dumper.represent([1])
         dumper.close()
         dumper.dispose()
-        assert stream.getvalue() == '["1"]\n'
+        assert stream.getvalue() == "[1]\n"
         with pytest.raises(ValueError):
             dumper.represent([2])
 
@@ -176,4 +206,5 @@ def test_usage_examples():
 def test_loads_json():
     """USAGE.md, "Reading JSON": a JSON text is a YAYS document."""
     text = '{"a": [1, true, null, "x"], "b": {"c": -2.5e3}, "d": ""}'
-    assert load(text) == {"a": ["1", "true", None, "x"], "b": {"c": "-2.5e3"}, "d": ""}
+    assert load(text) == {"a": [1, True, None, "x"], "b": {"c": -2500.0}, "d": ""}
+    assert typed(load(text)) == typed(json.loads(text))

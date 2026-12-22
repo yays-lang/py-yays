@@ -16,7 +16,14 @@ from .scalarstring import (
     LiteralScalarString,
     SingleQuotedScalarString,
 )
-from .schema import NOT_ALLOWED_RAW, can_be_plain, core_type, is_marker
+from .schema import (
+    NOT_ALLOWED_RAW,
+    can_be_plain,
+    core_type,
+    is_marker,
+    scalar_text,
+    yaml11_type,
+)
 
 
 class _Raw(str):
@@ -74,7 +81,6 @@ class EmitOptions:
     default_flow_style: bool | None = False
     default_style: str | None = None
     allow_unicode: bool = False
-    quote_typed_strings: bool = False
     explicit_start: bool = False
     explicit_end: bool = False
     width: float = 80
@@ -157,11 +163,12 @@ class _YaysEmitter:
         out.append('"')
         return "".join(out)
 
-    def scalar(self, text: str | None, flow: bool) -> str:
+    def scalar(self, value: Tree, flow: bool) -> str:
         """Write a scalar in a single-line position: a key, a flow entry, or a
         block value that is not written as a block scalar."""
-        if text is None:
-            return "null"
+        if not isinstance(value, str):
+            return scalar_text(value)  # type: ignore[arg-type]
+        text = value
         style = self.options.default_style
         if isinstance(text, DoubleQuotedScalarString):
             style = '"'
@@ -174,8 +181,9 @@ class _YaysEmitter:
         # "?" and reject one that starts with ":" (SPEC §12.4 rule 10).
         yaml11_safe = not (flow and ("?" in text or text.startswith(":")))
         if style is None and raw and yaml11_safe and can_be_plain(text, flow):
-            kind = core_type(text)
-            if kind != "null" and not (self.options.quote_typed_strings and kind is not None):
+            # A string that YAYS or YAML 1.1 would type is quoted (SPEC §12.4
+            # rules 4 and 10).
+            if core_type(text) is None and yaml11_type(text) is None:
                 return text
         if raw:
             return "'" + text.replace("'", "''") + "'"
@@ -259,12 +267,12 @@ class _YaysEmitter:
         return ">" + chomping, out + [""] * max(trailing - 1, 0)
 
     def block_scalar_or_inline(
-        self, text: str | None, n: int, content_indent: int
+        self, value: Tree, n: int, content_indent: int
     ) -> tuple[str, list[str]]:
         """Write a block-context value: one inline string, or a header and lines
         starting at ``content_indent``."""
-        if text is not None:
-            style = self.options.default_style
+        if isinstance(value, str):
+            text, style = value, self.options.default_style
             if isinstance(text, (LiteralScalarString, FoldedScalarString)):
                 style = text.style
             # Plain and single-quoted scalars cannot hold a line break, so a
@@ -275,10 +283,27 @@ class _YaysEmitter:
                 ) or self.literal(text, n, content_indent)
                 if block is not None:
                     return block
-        return self.scalar(text, flow=False), []
+        return self.scalar(value, flow=False), []
 
-    def key(self, text: str, flow: bool) -> str:
-        return _key_length_check(self.scalar(text, flow))
+    def key(self, key: Tree, flow: bool, entry: Entry | None = None, same: bool = False) -> str:
+        """A key's text; ``same`` says that its entry is unchanged."""
+        if entry is not None and self.key_fits(entry, key):
+            kept = self.kept_text(entry.key_token, key, same, flow)
+            if kept is not None:
+                return kept
+        return _key_length_check(self.scalar(key, flow))
+
+    @staticmethod
+    def kept_text(token: str | None, value: Tree, same: bool, flow: bool) -> str | None:
+        """The text an unchanged scalar was read as, if it is written so again: a
+        plain one always, a quoted one only where all around it (``same``) is
+        unchanged too (SPEC §12.4 rule 11). In a flow collection, text read outside
+        one may need quotes."""
+        if not token or not isinstance(value, str):
+            return token or None
+        if token[0] in "'\"":
+            return token if same else None
+        return None if flow and any(char in ",[]{}" for char in token) else token
 
     # -- collections ------------------------------------------------------------------
 
@@ -292,7 +317,7 @@ class _YaysEmitter:
         style = self.options.default_flow_style
         if style is None:
             items = value.values() if isinstance(value, dict) else value
-            return all(item is None or isinstance(item, str) for item in items)
+            return not any(isinstance(item, (dict, list)) for item in items)
         return bool(style)
 
     def flow(self, value: Tree, head: str, base: int, keep_text: bool = False) -> list[str]:
@@ -313,42 +338,31 @@ class _YaysEmitter:
                 inner = indent + self.step
                 lines[-1] += "{" if isinstance(node, dict) else "["
                 items = node.items() if isinstance(node, dict) else enumerate(node)
-                _, entries = self.formats.get(id(node), (None, {})) if keep else (None, {})
+                _, entries = self.formats.get(id(node), (None, {}))
                 for index, (key, item) in enumerate(items):
                     if index:
                         lines[-1] += ","
                     if not entry_break(inner) and index:
                         lines[-1] += " "
                     found = (
-                        (
-                            entries.get(key)
-                            if isinstance(node, dict)
-                            else (entries[key] if key < len(entries) else None)
-                        )
-                        if keep
-                        else None
+                        entries.get(key)
+                        if isinstance(node, dict)
+                        else (entries[key] if key < len(entries) else None)
                     )
                     entry, value_same = (found[0], found[2]) if found else (None, False)
+                    same = keep and value_same
                     if isinstance(node, dict):
-                        key_text = (
-                            entry.key_token
-                            if value_same
-                            and entry is not None
-                            and entry.key_token
-                            and self.key_fits(entry, key)
-                            else self.key(key, True)
-                        )
-                        lines[-1] += f"{key_text}: "
+                        lines[-1] += f"{self.key(key, True, entry, same)}: "
                     # An unchanged scalar keeps its text where no setting governs it.
                     kept = (
-                        entry.value_token
+                        self.kept_text(entry.value_token, item, same, True)
                         if value_same
                         and entry is not None
                         and not isinstance(item, (dict, list))
                         and self.fits(entry, item)
                         else None
                     )
-                    write(item, inner, value_same, kept)
+                    write(item, inner, same, kept)
                 lines[-1] += "}" if isinstance(node, dict) else "]"
             elif isinstance(node, (dict, list)):
                 lines[-1] += "{}" if isinstance(node, dict) else "[]"
@@ -428,7 +442,7 @@ class _YaysEmitter:
             out.append(f"{prefix} {token}")
         elif null is not None:
             out.append(f"{prefix} {null}" if null else prefix)
-        elif value is None or isinstance(value, str):
+        elif not isinstance(value, (dict, list)):
             head, lines = self.block_scalar_or_inline(value, n, n + self.map_indent)
             out.append(f"{prefix} {head}")
             self.block_lines(head, lines, out, n + self.map_indent)
@@ -461,7 +475,7 @@ class _YaysEmitter:
             out.append(inline + token)
         elif null is not None:
             out.append(inline + null if null else prefix)
-        elif value is None or isinstance(value, str):
+        elif not isinstance(value, (dict, list)):
             head, lines = self.block_scalar_or_inline(value, dash, col)
             out.append(f"{inline}{head}")
             self.block_lines(head, lines, out, col)
@@ -579,7 +593,7 @@ class _YaysEmitter:
             entry = found[0] if found else None
             if entry is None:
                 return True
-            if key is not None and not self.key_fits(entry, key):
+            if isinstance(value, dict) and not self.key_fits(entry, key):
                 return True
             if (
                 type(item) is str
@@ -591,11 +605,15 @@ class _YaysEmitter:
                 return True
         return False
 
-    def key_fits(self, entry: Entry, key: str) -> bool:
+    def key_fits(self, entry: Entry, key: Tree) -> bool:
         """Whether a set ``default_style`` leaves a key as written: it does where
         the key is in that style or the style cannot hold it."""
         style = self.options.default_style
-        if "default_style" not in self.explicit or style not in ("'", '"'):
+        if (
+            "default_style" not in self.explicit
+            or style not in ("'", '"')
+            or not isinstance(key, str)
+        ):
             return True
         written = entry.key_token or ""
         return written[:1] == style or not self.holds(key)
@@ -641,7 +659,7 @@ class _YaysEmitter:
         style = self.options.default_flow_style
         if style is None:
             items = value.values() if isinstance(value, dict) else value
-            return all(item is None or isinstance(item, str) for item in items)
+            return not any(isinstance(item, (dict, list)) for item in items)
         return bool(style)
 
     def below(self, value: Tree) -> Format | None:
@@ -717,15 +735,7 @@ class _YaysEmitter:
                 self.comment_lines(entry.before, col, out)
             keep = self.keeps_value(entry, item, tokens and value_same)
             token = entry.value_token if keep and entry is not None else None
-            key_text = (
-                entry.key_token
-                if tokens
-                and value_same
-                and entry is not None
-                and entry.key_token
-                and self.key_fits(entry, key)
-                else self.key(key, False)
-            )
+            key_text = self.key(key, False, entry, tokens and value_same)
             start = len(out)
             self.value(
                 item,
@@ -988,19 +998,19 @@ class _JsonEmitter:
         return "".join(out)
 
     def node(self, value: Tree, level: int) -> str:
-        if value is None:
-            return "null"
         if isinstance(value, str):
             return self.string(value)
         if isinstance(value, dict):
             items = [
-                f"{_key_length_check(self.string(key))}: {self.node(item, level + 1)}"
+                f"{_key_length_check(self.string(str(key)))}: {self.node(item, level + 1)}"
                 for key, item in value.items()
             ]
             opener, closer = "{", "}"
-        else:
+        elif isinstance(value, list):
             items = [self.node(item, level + 1) for item in value]
             opener, closer = "[", "]"
+        else:
+            return scalar_text(value)
         if not items:
             return opener + closer
         if self.indent is None:

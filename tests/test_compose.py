@@ -16,11 +16,11 @@ from test_ruamel import CORPUS
 
 yaml = pytest.importorskip("yaml")
 
+PREFIX = "tag:yaml.org,2002:"
 STR = "tag:yaml.org,2002:str"
 NULL = "tag:yaml.org,2002:null"
 SEQ = "tag:yaml.org,2002:seq"
 MAP = "tag:yaml.org,2002:map"
-NULLS = {"", "null", "Null", "NULL", "~"}
 
 
 def compose(text: object, **kwds: object) -> yays.Node:
@@ -50,14 +50,15 @@ MARKS = [
 ]
 
 
-def expected_tag(node, is_key: bool) -> str:
+def expected_tag(node) -> str:
     """The tag YAYS gives a node PyYAML composed (API.md, "Nodes", tag)."""
     if isinstance(node, yaml.MappingNode):
         return MAP
     if isinstance(node, yaml.SequenceNode):
         return SEQ
-    if not is_key and node.style is None and node.value in NULLS:
-        return NULL
+    if node.style is None:
+        value = load(node.value) if node.value else None
+        return PREFIX + ("null" if value is None else type(value).__name__)
     return STR
 
 
@@ -65,10 +66,10 @@ def mark(m) -> tuple[int, int, int]:
     return (m.index, m.line, m.column)
 
 
-def same_tree(ours, theirs, is_key: bool = False) -> None:
+def same_tree(ours, theirs) -> None:
     where = f"node at {mark(theirs.start_mark)}"
     assert type(ours).__name__ == type(theirs).__name__, where
-    assert ours.tag == expected_tag(theirs, is_key), where
+    assert ours.tag == expected_tag(theirs), where
     assert mark(ours.start_mark) == mark(theirs.start_mark), where
     assert mark(ours.end_mark) == mark(theirs.end_mark), where
     if isinstance(theirs, yaml.ScalarNode):
@@ -83,7 +84,7 @@ def same_tree(ours, theirs, is_key: bool = False) -> None:
         assert ours.flow_style == theirs.flow_style, where
         assert len(ours.value) == len(theirs.value), where
         for (ka, va), (kb, vb) in zip(ours.value, theirs.value, strict=True):
-            same_tree(ka, kb, is_key=True)
+            same_tree(ka, kb)
             same_tree(va, vb)
 
 
@@ -168,9 +169,10 @@ class TestTags:
         ("text", "tag"),
         [
             ("a", STR),
-            ("42", STR),  # PyYAML: int; YAYS: every scalar is a string (SPEC §2.2)
-            ("3.14", STR),
-            ("true", STR),
+            ("42", PREFIX + "int"),
+            ("3.14", PREFIX + "float"),
+            ("true", PREFIX + "bool"),
+            ("yes", STR),  # PyYAML: bool (SPEC §11.3)
             ("null", NULL),
             ("Null", NULL),
             ("NULL", NULL),
@@ -187,10 +189,18 @@ class TestTags:
         ((_, value),) = compose("a:\n").value
         assert value.tag == NULL and value.value == "" and value.style is None
 
-    def test_keys_are_always_strings(self):
-        # SPEC §2.2: keys are always strings, so `null:` and `~:` are str.
-        node = compose("null: a\n~: b\n200: c\ntrue: d\n")
-        assert [k.tag for k, _ in node.value] == [STR] * 4
+    def test_keys_have_the_tags_of_their_types(self):
+        node = compose("null: a\n200: c\ntrue: d\n'200': e\n")
+        assert [k.tag for k, _ in node.value] == [
+            NULL,
+            PREFIX + "int",
+            PREFIX + "bool",
+            STR,
+        ]
+
+    def test_base_loader_gives_strings(self):
+        node = yays.compose("1: null\nb:\n", yays.BaseLoader)
+        assert {n.tag for pair in node.value for n in pair} == {STR}
 
     def test_null_tagged_value_keeps_its_text(self):
         # API.md, "Nodes", value: the text even when tagged null.
@@ -241,18 +251,16 @@ class TestAcceptsAndReportsAsLoad:
             compose("a: 1\na: 2")
 
     @pytest.mark.parametrize("function", ["compose", "compose_all"])
-    def test_casts_are_reported_once(self, function):
-        # API.md, "Warns and logs": as safe_load (SPEC §11.3), attributed to the
-        # caller's line.
-        text = "a: 42\nb: true\n200: c\n"
+    def test_yaml11_differences_are_reported_once(self, function):
+        # API.md, "Warns and logs": as safe_load (SPEC §11.3).
+        text = "a: 0777\nb: yes\n2026-12-22: c\n"
         with reports() as (loaded_warnings, loaded_records):
             yays.safe_load(text)
         with reports() as (caught, records):
             list(yays.compose_all(text)) if function == "compose_all" else yays.compose(text)
-        assert [w.category for w in caught] == [yays.CastWarning]
-        assert caught[0].filename == __file__
-        assert [r.cast for r in records] == [r.cast for r in loaded_records]
-        assert len(loaded_warnings) == 1
+        assert not caught and not loaded_warnings
+        assert [r.yaml11 for r in records] == [r.yaml11 for r in loaded_records]
+        assert len(records) == 3
 
     def test_surrogate_pairs_are_reported(self):
         text = 'a: "\\ud83d\\ude00"'

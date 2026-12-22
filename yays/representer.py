@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Python data to a tree of ``dict``, ``list``, ``str`` and ``None`` (SPEC §12.1–§12.3).
+"""Python data to a tree of ``dict``, ``list`` and scalars (SPEC §12.1–§12.3).
 
-The result has every cast applied and every key a string, in output order.
-The emitter writes it; nothing else about the input reaches the emitter.
+The tree is checked and in output order, and for json mode its keys are cast. The
+emitter writes it; nothing else about the input reaches the emitter.
 """
 
 from __future__ import annotations
 
+import math
 import re
 import sys
 
@@ -15,13 +16,16 @@ from .error import RepresenterError
 from .parser import MAX_DEPTH
 from .reporting import Cast, Reporter, format_path
 from .scalarstring import ScalarString
+from .schema import in_key_order, scalar_text
 
 __all__ = ["represent"]
 
 _ACCEPTED = "str, int, float, bool, None, dict, list and tuple"
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
 
-Tree = dict[str, "Tree"] | list["Tree"] | str | None
+Tree = (
+    dict[str | int | float | bool | None, "Tree"] | list["Tree"] | str | int | float | bool | None
+)
 
 
 def _check_string(text: str, path: tuple[object, ...], what: str) -> None:
@@ -33,24 +37,22 @@ def _check_string(text: str, path: tuple[object, ...], what: str) -> None:
         )
 
 
-def _cast(value: object, path: tuple[object, ...], is_key: bool, reporter: Reporter) -> str:
-    """Cast an ``int``, ``float`` or ``bool`` to its string and report it (SPEC §12.2)."""
-    kind = type(value)
-    if kind is bool:
-        text = "true" if value else "false"
-    elif kind is int:
-        try:
-            text = str(value)
-        except ValueError:
+def _check_number(value: int | float, path: tuple[object, ...], what: str, json: bool) -> None:
+    if isinstance(value, float):
+        if json and not math.isfinite(value):
             raise RepresenterError(
-                f"the integer at {format_path(path)} has more digits than Python "
-                f"converts to a string (sys.get_int_max_str_digits() is "
-                f"{sys.get_int_max_str_digits()}; SPEC §13.4)"
-            ) from None
-    else:
-        text = repr(value)
-    reporter.cast(Cast("dump", is_key, value, kind, path=path))
-    return text
+                f"the {what} at {format_path(path)} is {value!r}, which JSON does not have "
+                "(SPEC §12.6 rule 3)"
+            )
+        return
+    try:
+        str(value)
+    except ValueError:
+        raise RepresenterError(
+            f"the {what} at {format_path(path)} has more digits than Python "
+            f"converts to a string (sys.get_int_max_str_digits() is "
+            f"{sys.get_int_max_str_digits()}; SPEC §13.4)"
+        ) from None
 
 
 def represent(
@@ -58,8 +60,10 @@ def represent(
     reporter: Reporter,
     sort_keys: bool = False,
     formats: dict[int, tuple[object, object]] | None = None,
+    json: bool = False,
 ) -> Tree:
-    """Check and cast ``data``; refuse anything YAYS cannot represent.
+    """Check ``data`` and refuse anything YAYS cannot represent; with ``json``, cast
+    its keys to strings.
 
     With ``formats`` (round-trip mode, ``YAML().dump``), the commented types and
     the scalar string types are accepted too: strings keep their type in the
@@ -80,7 +84,8 @@ def represent(
         if value is None:
             return None
         if kind is bool or kind is int or kind is float:
-            return _cast(value, path, False, reporter)
+            _check_number(value, path, "number", json)  # type: ignore[arg-type]
+            return value  # type: ignore[return-value]
         if kind is dict or kind is list or kind is tuple:
             if depth >= MAX_DEPTH:
                 raise RepresenterError(
@@ -117,41 +122,46 @@ def represent(
         )
 
     def mapping(value: dict[object, object], path: tuple[object, ...], depth: int) -> Tree:
-        entries: list[tuple[str, object, object]] = []
-        seen: dict[str, object] = {}
-        for key, item in value.items():
+        written: dict[object, object] = {}  # each key as written, with the original
+        for key in value:
             kind = type(key)
+            new = key
             if kind is str or (roundtrip and isinstance(key, ScalarString)):
                 _check_string(key, path, "key of the mapping")  # type: ignore[arg-type]
-                text = key
             elif kind is bool or kind is int or kind is float:
-                text = _cast(key, path, True, reporter)
+                _check_number(key, path, "key of the mapping", json)  # type: ignore[arg-type]
+                if json:
+                    new = scalar_text(key)  # type: ignore[arg-type]
+                    reporter.cast(Cast(path, key, kind))
+                elif key != key:
+                    new = math.nan  # two not-a-number keys are the same key
             elif key is None:
-                raise RepresenterError(
-                    f"the mapping at {format_path(path)} has the key None; keys cannot "
-                    "be null (SPEC §12.1 rule 2)"
-                )
+                if json:
+                    raise RepresenterError(
+                        f"the mapping at {format_path(path)} has the key None, which JSON "
+                        "cannot write (SPEC §12.1 rule 2)"
+                    )
             else:
                 raise RepresenterError(
                     f"the mapping at {format_path(path)} has a key of type "
-                    f"{kind.__qualname__}; keys must be str, int, float or bool "
+                    f"{kind.__qualname__}; keys must be str, int, float, bool or None "
                     "(SPEC §12.1 rule 2)"
                 )
-            if text in seen:
+            if new in written:
                 raise RepresenterError(
-                    f"the keys {seen[text]!r} and {key!r} of the mapping at "
-                    f"{format_path(path)} both become {text!r} (SPEC §12.1 rule 4)"
+                    f"the keys {written[new]!r} and {key!r} of the mapping at "
+                    f"{format_path(path)} both become {new!r} (SPEC §12.1 rule 4)"
                 )
-            seen[text] = key
-            entries.append((text, key, item))  # type: ignore[arg-type]
-        if sort_keys:
-            entries.sort(key=lambda entry: entry[0])
-        result = {text: walk(item, (*path, key), depth + 1) for text, key, item in entries}
+            written[new] = key
+        originals = in_key_order(value) if sort_keys else list(value)
+        names = {id(key): new for new, key in written.items()}
+        entries = [(names[id(key)], key, value[key]) for key in originals]
+        result = {new: walk(item, (*path, key), depth + 1) for new, key, item in entries}
         if roundtrip and isinstance(value, CommentedMap):
             kept = value.yays_entries
             formats[id(result)] = (  # type: ignore[index]
                 value.yays_format,
-                {text: _kept(kept[key], item, memo) for text, key, item in entries if key in kept},
+                {new: _kept(kept[key], item, memo) for new, key, item in entries if key in kept},
             )
         return result
 

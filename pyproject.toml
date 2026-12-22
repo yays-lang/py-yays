@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "yays"
 dynamic = ["version"]
-description = "Load and dump YAYS (YAYS: A YAML Subset) with PyYAML's API: every scalar is a string"
+description = "Load and dump YAYS (YAYS: A YAML Subset) with PyYAML's API"
 readme = "README.md"
 license = "LGPL-3.0-or-later"
 license-files = ["COPYING", "COPYING.LESSER"]

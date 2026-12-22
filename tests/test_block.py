@@ -49,7 +49,7 @@ empty:               # loads as null
 
     def test_sequence_value_at_key_indentation(self):
         # SPEC §7.2 rule 6.
-        assert load("a:\n- 1\n- 2\nb: 3") == {"a": ["1", "2"], "b": "3"}
+        assert load("a:\n- 1\n- 2\nb: 3") == {"a": [1, 2], "b": 3}
 
     def test_empty_values(self):
         # SPEC §7.2 rule 7.
@@ -85,7 +85,7 @@ empty:               # loads as null
         rejects("a: 'b'\n  c: d", r"unexpected indentation \(SPEC §7\.1\)")
 
     def test_less_indented_entry_ends_the_mapping(self):
-        assert load("a:\n    b: 1\nc: 2") == {"a": {"b": "1"}, "c": "2"}
+        assert load("a:\n    b: 1\nc: 2") == {"a": {"b": 1}, "c": 2}
 
     def test_misaligned_entry_is_an_error(self):
         rejects("a:\n    b: 1\n  c: 2", r"unexpected indentation")
@@ -128,7 +128,7 @@ class TestBlockSequences:
 
     def test_compact_collection_indentation_is_its_column(self):
         # SPEC §7.3 rule 3.
-        assert load("-   a: 1\n    b: 2\n- c") == [{"a": "1", "b": "2"}, "c"]
+        assert load("-   a: 1\n    b: 2\n- c") == [{"a": 1, "b": 2}, "c"]
 
     def test_compact_collection_after_tab_is_an_error(self):
         rejects("-\ta: b", r"separated from '-' by spaces only \(SPEC §7\.3 rule 3\)")
@@ -144,7 +144,7 @@ class TestBlockSequences:
         rejects("a:\n  - b\n  c: d", r"expected a sequence entry '- '")
 
     def test_dash_without_space_is_a_plain_scalar(self):
-        assert load("- -1\n- -x") == ["-1", "-x"]
+        assert load("- -1\n- -x") == [-1, "-x"]
 
     def test_deep_compact_nesting(self):
         assert load("- - - a\n    - b\n  - c\n- d") == [[["a", "b"], "c"], "d"]

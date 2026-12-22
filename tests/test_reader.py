@@ -103,7 +103,7 @@ class TestIndentation:
         assert load("a:\tb\t# c\nd: [e,\tf]") == {"a": "b", "d": ["e", "f"]}
 
     def test_any_indentation_per_collection(self):
-        assert load("a:\n     b: 1\nc:\n d: 2") == {"a": {"b": "1"}, "c": {"d": "2"}}
+        assert load("a:\n     b: 1\nc:\n d: 2") == {"a": {"b": 1}, "c": {"d": 2}}
 
 
 class TestStreams:
@@ -123,7 +123,7 @@ class TestStreams:
         with pytest.raises(TypeError):
             load(42)
 
-    def test_cast_position_counts_code_points(self):
+    def test_reported_position_counts_code_points(self):
         with reports() as (_, records):
-            load("\U0001f600: 1")
-        assert records[0].cast.position == (1, 4)
+            load("\U0001f600: yes")
+        assert records[0].yaml11.position == (1, 4)

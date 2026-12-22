@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 
 import yays
-from helpers import load, rejects
+from helpers import load, rejects, typed
 
 
 class TestPlain:
@@ -17,7 +17,7 @@ class TestPlain:
         assert load(text) == {
             "plain": "hello world",
             "url": "https://example.com/a#b",
-            "negative": "-1",
+            "negative": -1,
             "version": "1.2.3",
         }
 
@@ -213,15 +213,12 @@ class TestKeys:
     def test_quoted_keys_may_be_empty(self):
         assert load("'': a\n\"x\": b") == {"": "a", "x": "b"}
 
-    def test_typed_keys_are_strings(self):
+    def test_keys_have_types(self):
         # SPEC §9.5 rule 4.
-        assert load("200: a\ntrue: b\nnull: c\n~: d\n1.5: e") == {
-            "200": "a",
-            "true": "b",
-            "null": "c",
-            "~": "d",
-            "1.5": "e",
-        }
+        data = load("200: a\ntrue: b\nnull: c\n1.5: d\n'200': e\nyes: f")
+        assert typed(data) == typed(
+            {200: "a", True: "b", None: "c", 1.5: "d", "200": "e", "yes": "f"}
+        )
 
     @pytest.mark.parametrize("template", ["{k}: v", "{{{k}: v}}", "- {k}: v"])
     def test_key_length_limit(self, template):
@@ -245,8 +242,15 @@ class TestKeys:
         "text",
         [
             "a: 1\na: 2",
-            "1: x\n'1': y",
-            'true: x\n"true": y',
+            "1: x\n01: y",
+            "1: x\n1.0: y",
+            "31: x\n0x1F: y",
+            "0.0: x\n-0.0: y",
+            "0.1: x\n0.10000000000000001: y",
+            "true: x\nTrue: y",
+            "null: x\n~: y",
+            ".nan: x\n.NaN: y",
+            ".inf: x\n+.inf: y",
             "'é': 1\n\"\\u00e9\": 2",
             "{a: 1, 'a': 2}",
             "- x: 1\n  x: 2",
@@ -262,8 +266,20 @@ class TestKeys:
         assert "first appears at line 1, column 1" in str(error)
 
     def test_no_unicode_normalization(self):
-        assert load("é: 1\ne\u0301: 2") == {"é": "1", "e\u0301": "2"}
+        assert load("é: 1\ne\u0301: 2") == {"é": 1, "e\u0301": 2}
 
-    def test_core_schema_equal_keys_are_distinct(self):
-        # SPEC Appendix B, Q9 provisional answer.
-        assert load("1: a\n01: b\nnull: c\n~: d") == {"1": "a", "01": "b", "null": "c", "~": "d"}
+    def test_different_types_are_different_keys(self):
+        # SPEC §3.2 rule 2.
+        text = "1: a\n'1': b\nnull: c\n'null': d\ntrue: e\n'true': f".replace("true", "false")
+        assert typed(load(text)) == typed(
+            {1: "a", "1": "b", None: "c", "null": "d", False: "e", "false": "f"}
+        )
+        assert len(load("9007199254740993: a\n9007199254740993.0: b")) == 2
+
+    @pytest.mark.parametrize("text", ["1: a\ntrue: b", "true: a\n1.0: b", "{0: a, x: b, False: c}"])
+    def test_keys_python_cannot_tell_apart_are_errors(self, text):
+        # SPEC §3.2 rule 4: neither entry may be dropped.
+        error = rejects(
+            text, r"Python treats them as the same key \(SPEC §3\.2 rule 4\)", yays.ConstructorError
+        )
+        assert "at line 1, column" in str(error)

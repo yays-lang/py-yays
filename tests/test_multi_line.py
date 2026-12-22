@@ -66,7 +66,7 @@ READ = [
 def test_values(text: str, value: str) -> None:
     with reports() as (warned, logged):
         assert yays.safe_load(text) == {"k": value}
-    assert not warned and not logged  # rule 7: always a string, so never a cast
+    assert not warned and not logged  # rule 7: always a string, so nothing to report
     assert load(text.replace("\n", "\r\n")) == {"k": value}
     assert yaml.safe_load(text) == {"k": value}
 

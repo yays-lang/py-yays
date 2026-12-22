@@ -9,11 +9,14 @@ import decimal
 import io
 import json
 import sys
+import warnings
 
 import pytest
 
 import yays
-from helpers import dump, load, reports
+from helpers import dump, load, reports, typed
+
+yaml = pytest.importorskip("yaml")
 
 
 class TestAcceptedInput:
@@ -44,20 +47,30 @@ class TestAcceptedInput:
         with pytest.raises(yays.RepresenterError, match=r"at \['a'\]\[1\]"):
             dump({"a": [1, b"x"]})
 
-    @pytest.mark.parametrize("key", [None, (1, 2), b"k", frozenset()])
+    @pytest.mark.parametrize("key", [(1, 2), b"k", frozenset()])
     def test_other_keys_are_refused(self, key):
         # SPEC §12.1 rule 2.
         with pytest.raises(yays.RepresenterError, match=r"SPEC §12\.1 rule 2"):
             dump({key: 1})
 
-    @pytest.mark.parametrize(("a", "b"), [(1, "1"), (True, "true"), (1.5, "1.5"), (False, "false")])
-    def test_colliding_keys_are_refused(self, a, b):
-        # SPEC §12.1 rule 4.
-        with pytest.raises(yays.RepresenterError, match=r"both become .* \(SPEC §12\.1 rule 4\)"):
-            dump({"x": {a: 1, b: 2}})
+    def test_keys_keep_their_types(self):
+        # SPEC §12.1 rule 3.
+        data = {1: "a", "1": "b", 2.0: "c", None: "d", "null": "e", False: "f", "false": "g"}
+        out = "1: a\n'1': b\n2.0: c\nnull: d\n'null': e\nfalse: f\n'false': g\n"
+        assert dump(data) == out
+        assert typed(load(out)) == typed(data)
 
-    def test_int_and_float_keys_do_not_collide(self):
-        assert load(dump({1: "a", 2.0: "b"})) == {"1": "a", "2.0": "b"}
+    @pytest.mark.parametrize(("a", "b"), [(1, "1"), (True, "true"), (1.5, "1.5"), (False, "false")])
+    def test_colliding_json_keys_are_refused(self, a, b):
+        # SPEC §12.1 rule 4.
+        for data in ({"x": {a: 1, b: 2}}, {"x": {b: 1, a: 2}}):
+            with pytest.raises(yays.RepresenterError, match=r"\['x'\] both become .*§12\.1 rule 4"):
+                dump(data, mode="json")
+
+    def test_two_nan_keys_are_the_same_key(self):
+        # SPEC §3.2 rule 2.
+        with pytest.raises(yays.RepresenterError, match=r"SPEC §12\.1 rule 4"):
+            dump({float("nan"): 1, float("nan"): 2})
 
     def test_bool_is_a_bool_not_an_int(self):
         # SPEC §12.1 rule 6.
@@ -83,7 +96,7 @@ class TestAcceptedInput:
             dump(10 ** (digits + 1))
 
 
-class TestCasting:
+class TestNumbers:
     """SPEC §12.2."""
 
     @pytest.mark.parametrize(
@@ -96,46 +109,59 @@ class TestCasting:
             (False, "false"),
             (3.14, "3.14"),
             (100.0, "100.0"),
-            (1e100, "1e+100"),
+            (1e100, "1.0e+100"),  # "1e+100" is a string in YAML 1.1 (§12.2.1 rule 1)
+            (1.5e300, "1.5e+300"),
             (-2.5e-3, "-0.0025"),
-            (1e-7, "1e-07"),
+            (1e-7, "1.0e-07"),
             (-0.0, "-0.0"),
-            (float("nan"), "nan"),
-            (float("inf"), "inf"),
-            (float("-inf"), "-inf"),
+            (float("nan"), ".nan"),
+            (float("inf"), ".inf"),
+            (float("-inf"), "-.inf"),
         ],
     )
-    def test_cast_text(self, value, text):
+    def test_text(self, value, text):
+        for data in (value, [value], {value: value}):
+            assert typed(load(dump(data))) == typed(data)
+            assert typed(yaml.safe_load(dump(data))) == typed(data)
         assert dump(value) == text + "\n"
-        assert load(dump(value)) == text
+        assert dump(value, default_style='"') == text + "\n"  # a style never makes it a string
 
     def test_float_round_trips_exactly(self):
         # SPEC §12.2.1 rule 3.
         for value in [0.1, 1 / 3, 2.0**-1074, 1.7976931348623157e308, 123456789.123456789]:
-            assert float(load(dump(value))) == value
+            assert load(dump(value)) == load(dump(value, mode="json")) == value
 
 
 class TestReporting:
     """SPEC §12.3."""
 
-    def test_paths_and_kinds(self):
+    def test_cast_keys(self):
         with reports() as (caught, records):
-            yays.safe_dump({"a": [1, {"b": True}], 8080: "x", "c": 2.5})
+            yays.safe_dump({"a": [1, {2: True}], 8080: "x", "c": {1.5: 1, False: 2}}, mode="json")
         assert len(caught) == 1 and caught[0].category is yays.CastWarning
         assert caught[0].filename == __file__
-        details = [(r.cast.path, r.cast.is_key, r.cast.value, r.cast.type) for r in records]
         # A mapping's keys are cast (and checked for collisions) before its values.
-        assert details == [
-            ((), True, 8080, int),
-            (("a", 0), False, 1, int),
-            (("a", 1, "b"), False, True, bool),
-            (("c",), False, 2.5, float),
+        assert [(r.cast.path, r.cast.key, r.cast.type) for r in records] == [
+            ((), 8080, int),
+            (("a", 1), 2, int),
+            (("c",), 1.5, float),
+            (("c",), False, bool),
         ]
-        assert all(r.cast.direction == "dump" and r.cast.position is None for r in records)
+
+    def test_yays_mode_casts_nothing(self):
+        with reports() as (caught, records):
+            yays.safe_dump({1: [2, 2.5, True, None], "yes": "no"})
+        assert caught == [] and records == []
+
+    def test_warning_as_error_stops_the_call(self):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", yays.CastWarning)
+            with pytest.raises(yays.CastWarning):
+                yays.safe_dump({1: 2}, mode="json")
 
     def test_no_report_without_casts(self):
         with reports() as (caught, records):
-            yays.safe_dump({"a": ["x", None]})
+            yays.safe_dump({"a": ["x", None, 1]}, mode="json")
         assert caught == [] and records == []
 
 
@@ -184,7 +210,7 @@ class TestOutput:
 
     def test_long_keys_are_refused(self):
         # SPEC §12.4 rule 6.
-        assert load(dump({"k" * 1024: 1})) == {"k" * 1024: "1"}
+        assert load(dump({"k" * 1024: 1})) == {"k" * 1024: 1}
         for mode in ("yays", "json"):
             with pytest.raises(yays.RepresenterError, match=r"SPEC §12\.4 rule 6"):
                 dump({"k" * 1025: 1}, mode=mode)
@@ -239,26 +265,26 @@ class TestYaysMode:
         # SPEC §12.5 rule 3.
         assert dump({"a": None, "b": [None]}) == "a: null\nb:\n- null\n"
 
-    def test_quote_typed_strings(self):
-        # SPEC §12.5 rule 4.
-        data = {
-            "port": 8080,
-            "flag": "true",
-            "ratio": "1.5",
-            "name": "x",
-            "nil": "null",
-            "empty": "",
-        }
-        assert dump(data) == "port: 8080\nflag: true\nratio: 1.5\nname: x\nnil: 'null'\nempty: ''\n"
-        assert dump(data, quote_typed_strings=True) == (
-            "port: '8080'\nflag: 'true'\nratio: '1.5'\nname: x\nnil: 'null'\nempty: ''\n"
-        )
+    @pytest.mark.parametrize(
+        "text",
+        [
+            *["8080", "0x1F", "0777", "true", "1.5", "1e3", ".inf", "null", "~"],
+            # YAML 1.1 only (§11.3):
+            *["yes", "No", "off", "2026-12-22", "2026-1-2 03:04:05", "1_000", "1:30", "0b1"],
+            *["<<", "="],
+        ],
+    )
+    def test_strings_that_look_typed_are_quoted(self, text):
+        # SPEC §12.4 rules 4 and 10.
+        assert dump({text: text}) == f"'{text}': '{text}'\n"
+        assert dump([text], default_flow_style=True) == f"['{text}']\n"
 
-    def test_quote_typed_strings_applies_to_keys(self):
-        assert dump({1: "a"}, quote_typed_strings=True) == "'1': a\n"
+    @pytest.mark.parametrize("text", ["y", "n", "nil", "1.2.3", "v1", "0o8", "1e", "+", "Yes!"])
+    def test_other_strings_are_plain(self, text):
+        assert dump({text: text}) == f"{text}: {text}\n"
 
     def test_null_like_keys_are_always_quoted(self):
-        # SPEC Appendix B, Q9: py-yays quotes keys that YAML 1.2 would read as null.
+        # SPEC §12.4 rule 4.
         assert dump({"null": 1, "~": 2, "x": 3}) == "'null': 1\n'~': 2\nx: 3\n"
 
     def test_flow_styles(self):
@@ -284,6 +310,12 @@ class TestYaysMode:
         assert dump("text") == "text\n"
         assert dump(None) == "null\n"
         assert dump("") == "''\n"
+
+    def test_sort_keys_by_value(self):
+        # API.md: by value where Python can compare the keys, else by text.
+        assert dump({10: 1, 9: 2, 9.5: 3}, sort_keys=True) == "9: 2\n9.5: 3\n10: 1\n"
+        assert dump({10: 1, 9: 2}, sort_keys=True, mode="json") == '{"9": 2, "10": 1}\n'
+        assert dump({None: 1, "b": 2, True: 3}, sort_keys=True) == "b: 2\nnull: 1\ntrue: 3\n"
 
     def test_sort_keys(self):
         data = {"b": 1, "a": 2, 10: 3, 9: 4}
@@ -330,17 +362,28 @@ class TestYaysMode:
 class TestJsonMode:
     """SPEC §12.6."""
 
-    def test_output_is_json_with_strings(self):
-        data = {"a": [1, 2.5, True, None, "x"], "b": {}, "c": [], 3: "y"}
+    def test_output_is_json_with_its_types(self):
+        data = {"a": [1, 2.5, True, None, "x", 1e100], "b": {}, "c": [], 3: "y", 0.5: False}
         out = dump(data, mode="json")
-        assert out == '{"a": ["1", "2.5", "true", null, "x"], "b": {}, "c": [], "3": "y"}\n'
-        assert json.loads(out) == load(out)
+        assert out == (
+            '{"a": [1, 2.5, true, null, "x", 1.0e+100], "b": {}, "c": [], "3": "y", "0.5": false}\n'
+        )
+        assert typed(json.loads(out)) == typed(load(out))
+
+    @pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
+    def test_what_json_does_not_have_is_refused(self, value):
+        # SPEC §12.6 rule 3 and §12.1 rule 2.
+        for data in ({"a": [value]}, {"a": {value: 1}}):
+            with pytest.raises(yays.RepresenterError, match=r"\['a'\].*SPEC §12\.6 rule 3"):
+                dump(data, mode="json")
+        with pytest.raises(yays.RepresenterError, match=r"key None.*SPEC §12\.1 rule 2"):
+            dump({None: 1}, mode="json")
 
     def test_indent(self):
         out = dump({"a": [1, {"b": None}], "c": []}, mode="json", indent=2)
-        assert out == '{\n  "a": [\n    "1",\n    {\n      "b": null\n    }\n  ],\n  "c": []\n}\n'
+        assert out == '{\n  "a": [\n    1,\n    {\n      "b": null\n    }\n  ],\n  "c": []\n}\n'
         assert load(out) == json.loads(out)
-        assert dump([1], mode="json", indent=0) == '[\n"1"\n]\n'
+        assert dump([1], mode="json", indent=0) == "[\n1\n]\n"
 
     def test_escapes(self):
         value = 'q"b\\s/\b\f\n\r\t\x00\x1f\x7f\x85\x9f\ufeff\ufffe\uffff\u2028é\U0001f600'

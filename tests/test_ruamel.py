@@ -2,8 +2,8 @@
 """Cross-check with ruamel.yaml's pure-Python parser, a YAML 1.2 processor.
 
 SPEC §2.1: every YAYS document is a YAML 1.2 document with the same structure
-and scalar content. ruamel.yaml's ``compose`` gives the structure and scalar text
-without applying a schema, so both are compared directly. Known ruamel.yaml
+and data. ruamel.yaml types plain scalars by the core schema and a few YAML 1.1 forms,
+which are not used here. Known ruamel.yaml
 deviations from YAML 1.2 are avoided here and listed in ``KNOWN_DIFFERENCES``.
 """
 
@@ -13,28 +13,16 @@ import random
 
 import pytest
 
-from helpers import dump, load
-from test_roundtrip import OPTIONS, TRICKY, expected, random_data
+from helpers import dump, load, typed
+from test_roundtrip import OPTIONS, TRICKY, expected, finite, random_data
 
 ruamel_yaml = pytest.importorskip("ruamel.yaml")
 PARSER = ruamel_yaml.YAML(typ="safe", pure=True)
-NULLS = {"", "null", "Null", "NULL", "~"}
 
 
-def composed(text: str) -> object:
-    """The data a YAYS loader would build from ruamel.yaml's node tree."""
-
-    def build(node, is_key=False):
-        kind = type(node).__name__
-        if kind == "MappingNode":
-            return {build(k, True): build(v) for k, v in node.value}
-        if kind == "SequenceNode":
-            return [build(v) for v in node.value]
-        if node.style is None and not is_key and node.value in NULLS:
-            return None
-        return node.value
-
-    return build(PARSER.compose(text))
+def ruamel_data(text: str, in_order: bool = True) -> object:
+    """What ruamel.yaml loads, with the core schema's types (SPEC §2.4)."""
+    return typed(PARSER.load(text), in_order)
 
 
 CORPUS = [
@@ -56,7 +44,7 @@ CORPUS = [
     "---  # start\na: b\n...  # end\n# trailing\n",
     "  a: 1\n  b:\n    - c\n",
     "---\n|\n%!PS-Adobe-2.0\n...\n",
-    "200: a\ntrue: b\nnull: c\n~: d\n1.5: e\n0o17: f\n'': g\n",
+    "200: a\ntrue: b\nnull: c\n1.5: e\n0o17: f\n'': g\n",
     "{a: 1,}\n",
     "[a:b, 'c', http://x/y, -x, :x, a?b]",
     "a: x\U00002028y\nb: \U0001f600\nc: café\n",
@@ -77,17 +65,17 @@ KNOWN_DIFFERENCES = {
 
 @pytest.mark.parametrize("text", CORPUS)
 def test_ruamel_reads_valid_documents_the_same(text):
-    assert composed(text) == load(text)
+    assert ruamel_data(text) == typed(load(text))
 
 
 @pytest.mark.parametrize("text", list(KNOWN_DIFFERENCES), ids=list(KNOWN_DIFFERENCES.values()))
 def test_known_differences_still_differ(text):
     """If ruamel.yaml changes, these entries (and SPEC §2.4 notes) need revisiting."""
     try:
-        theirs = composed(text)
+        theirs = ruamel_data(text)
     except ruamel_yaml.YAMLError:
         return
-    assert theirs != load(text)
+    assert theirs != typed(load(text))
 
 
 @pytest.mark.parametrize(
@@ -98,5 +86,7 @@ def test_ruamel_reads_dumper_output_the_same(options):
     samples = [random_data(rng) for _ in range(200)]
     samples += TRICKY + [{t: t} for t in TRICKY] + [[{"k": t}] for t in TRICKY]
     for data in samples:
-        out = dump(data, **options)
-        assert composed(out) == expected(data), out
+        json = options.get("mode") == "json"
+        out = dump(finite(data) if json else data, **options)
+        in_order = not options.get("sort_keys")
+        assert ruamel_data(out, in_order) == typed(expected(data, json), in_order), out

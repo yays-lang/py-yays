@@ -13,7 +13,7 @@ __all__ = ["BaseDumper", "CBaseDumper", "CDumper", "CSafeDumper", "Dumper", "Saf
 
 class BaseDumper:
     """Writes one YAYS document to ``stream``, with PyYAML's keywords and
-    py-yays's ``mode`` and ``quote_typed_strings``."""
+    py-yays's ``mode``."""
 
     def __init__(
         self,
@@ -33,7 +33,6 @@ class BaseDumper:
         sort_keys: bool = False,
         *,
         mode: str = "yays",
-        quote_typed_strings: bool = False,
     ) -> None:
         self.stream = stream
         self.options = core.dump_options(
@@ -51,7 +50,6 @@ class BaseDumper:
             tags=tags,
             sort_keys=sort_keys,
             mode=mode,
-            quote_typed_strings=quote_typed_strings,
         )
         self._written = False
 

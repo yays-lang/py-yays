@@ -11,7 +11,7 @@ import warnings
 import pytest
 
 import yays
-from helpers import dump, load, reports
+from helpers import dump, load, reports, typed
 from test_roundtrip import expected, random_data
 
 ruamel_yaml = pytest.importorskip("ruamel.yaml")
@@ -98,7 +98,7 @@ class TestConstructor:
     @pytest.mark.parametrize("typ", ["rt", *SAFE_LIKE, ["safe"], ["rt"]])
     def test_typ_values(self, typ):
         y = yays.YAML(typ=typ, pure=True)
-        assert y.load("a: 1") == {"a": "1"}
+        assert y.load("a: 1") == {"a": "1" if typ == "base" else 1}
 
     @pytest.mark.parametrize(
         ("typ", "flow"), [(["safe", "rt"], False), (["rt", "unsafe"], False), (["full"], None)]
@@ -171,11 +171,10 @@ class TestLoad:
                 yays.YAML().load(text)
             assert str(theirs.value) == str(loaded.value)
 
-    def test_casts_are_reported(self):
+    def test_yaml11_differences_are_logged(self):
         with reports() as (caught, records):
-            yays.YAML().load("a: 42\nb: true\n")
-        assert [w.category for w in caught] == [yays.CastWarning]
-        assert caught[0].filename == __file__
+            yays.YAML().load("a: no\nb: 2026-12-22\nc: 42\n")
+        assert not caught
         assert len(records) == 2
 
     def test_allow_surrogate_pairs(self):
@@ -197,8 +196,8 @@ class TestDump:
 
     def test_rt_writes_as_safe_dump(self):
         data = {"a": [1, 2.5, True, None], "b": {"c": "d"}, "e": "x\ny\n"}
-        # Round-trip mode quotes typed-looking strings and writes non-ASCII as is.
-        assert ours(data) == dump(data, quote_typed_strings=True, allow_unicode=True)
+        # Round-trip mode writes non-ASCII as is.
+        assert ours(data) == dump(data, allow_unicode=True)
 
     def test_text_binary_and_path(self, tmp_path):
         y = yays.YAML()
@@ -265,7 +264,11 @@ class TestDump:
 
     def test_casts_are_reported(self):
         with reports() as (caught, records):
-            yays.YAML().dump({"a": 1, "b": False}, io.StringIO())
+            y = yays.YAML()
+            y.dump({"a": 1, "b": False}, io.StringIO())
+            assert not caught and not records
+            y.mode = "json"
+            y.dump({1: "a", 2: "b"}, io.StringIO())
         assert [w.category for w in caught] == [yays.CastWarning]
         assert caught[0].filename == __file__
         assert len(records) == 2
@@ -313,14 +316,7 @@ class TestSettings:
         )
         assert (y.map_indent, y.sequence_indent, y.sequence_dash_offset) == (None, None, 0)
         assert (y.allow_duplicate_keys, y.version) == (False, None)
-        # quote_typed_strings is on in round-trip mode (API.md, "Round-trip mode";
-        # SPEC §12.5 rule 4 allows it for a write-back).
-        assert (y.mode, y.quote_typed_strings, y.allow_surrogate_pairs, y.sort_keys) == (
-            "yays",
-            True,
-            True,
-            False,
-        )
+        assert (y.mode, y.allow_surrogate_pairs, y.sort_keys) == ("yays", True, False)
 
     @pytest.mark.parametrize(
         "settings",
@@ -331,7 +327,6 @@ class TestSettings:
             {"default_style": '"'},
             {"mode": "json"},
             {"mode": "json", "indent": 2},
-            {"quote_typed_strings": True},
             {"sort_keys": True},
             {"encoding": None},
             {"line_break": "\n"},
@@ -340,9 +335,8 @@ class TestSettings:
     def test_settings_as_safe_dump_keywords(self, settings):
         data = {"z": ["8080", "w" * 12, "é", None], "a": {"b": "true"}, "m": "x\ny"}
         y = yays.YAML()
-        # safe_dump's defaults; round-trip mode's are True.
+        # safe_dump's default; round-trip mode's is True.
         y.allow_unicode = False
-        y.quote_typed_strings = False
         keywords = dict(settings)
         for name, value in settings.items():
             if name == "indent":
@@ -574,7 +568,7 @@ class TestIndent:
                 # A random key may exceed the key limit (SPEC §12.4 rule 6).
                 assert "keys are limited" in str(error)
                 continue
-            assert load(text) == expected(data), text
+            assert typed(load(text)) == typed(expected(data)), text
 
 
 class TestNotSupported:
@@ -614,7 +608,7 @@ class TestCompose:
     def test_compose(self):
         node = yays.YAML().compose("a: 1")
         assert isinstance(node, yays.MappingNode)
-        assert node.value[0][1].tag == "tag:yaml.org,2002:str"
+        assert node.value[0][1].tag == "tag:yaml.org,2002:int"
 
     def test_compose_all(self):
         (node,) = yays.YAML().compose_all("- a")

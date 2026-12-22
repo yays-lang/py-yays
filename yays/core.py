@@ -8,32 +8,35 @@ Every public function and class is a thin wrapper around these
 from __future__ import annotations
 
 from . import nodes, tree
-from .constructor import construct
+from .constructor import construct, construct_text
 from .emitter import EmitOptions, emit
 from .error import Mark
 from .parser import Parser
 from .reader import Source, read
 from .reporting import Reporter
 from .representer import represent
-from .schema import loads_as_null
+from .schema import core_type
 
 __all__ = ["DumpOptions", "compose", "dump", "dump_options", "load"]
 
-_STR = "tag:yaml.org,2002:str"
-_NULL = "tag:yaml.org,2002:null"
-_SEQ = "tag:yaml.org,2002:seq"
-_MAP = "tag:yaml.org,2002:map"
+_TAG = "tag:yaml.org,2002:"
 
 
-def load(stream: object, *, allow_surrogate_pairs: bool = True) -> object:
-    """Load one YAYS document from a ``str``, ``bytes`` or file object."""
+def load(stream: object, *, allow_surrogate_pairs: bool = True, typed: bool = True) -> object:
+    """Load one YAYS document from a ``str``, ``bytes`` or file object; every scalar
+    is its text if not ``typed``."""
     source = read(stream)
     reporter = Reporter()
     node = Parser(source, reporter, allow_surrogate_pairs).parse()
-    return construct(node, source, reporter)
+    if typed:
+        return construct(node, source, reporter)
+    construct(node, source, None)  # the checks of a typed load
+    return construct_text(node, source)
 
 
-def compose(stream: object, *, allow_surrogate_pairs: bool = True) -> nodes.Node:
+def compose(
+    stream: object, *, allow_surrogate_pairs: bool = True, typed: bool = True
+) -> nodes.Node:
     """Compose one YAYS document into PyYAML-shaped nodes (API.md, "Composing").
 
     It loads the document too, so it accepts, rejects and reports exactly as
@@ -42,11 +45,13 @@ def compose(stream: object, *, allow_surrogate_pairs: bool = True) -> nodes.Node
     source = read(stream)
     reporter = Reporter()
     root = Parser(source, reporter, allow_surrogate_pairs).parse()
-    construct(root, source, reporter)
-    return _convert(root, source)
+    construct(root, source, reporter if typed else None)
+    if not typed:
+        construct_text(root, source)
+    return _convert(root, source, typed)
 
 
-def _convert(root: tree.Node, source: Source) -> nodes.Node:
+def _convert(root: tree.Node, source: Source, typed: bool) -> nodes.Node:
     """The public nodes for a tree, with YAYS's tags and PyYAML's marks."""
     count = len(source.lines)
     stream_end = source.end_mark()
@@ -54,20 +59,20 @@ def _convert(root: tree.Node, source: Source) -> nodes.Node:
     def mark(line: int, column: int) -> Mark:
         return source.mark(line, column) if line < count else stream_end
 
-    def build(node: tree.Node, is_key: bool = False) -> nodes.Node:
+    def build(node: tree.Node) -> nodes.Node:
         start, end = mark(node.line, node.column), mark(node.end_line, node.end_column)
         if isinstance(node, tree.ScalarNode):
             plain = node.style in ("plain", "")
-            null = not is_key and plain and (node.style == "" or loads_as_null(node.value))
+            kind = core_type(node.value) if plain and typed else None
             style = None if plain else node.style
-            return nodes.ScalarNode(_NULL if null else _STR, node.value, start, end, style)
+            return nodes.ScalarNode(_TAG + (kind or "str"), node.value, start, end, style)
         if isinstance(node, tree.SequenceNode):
             flow = True if node.flow else (None if node.indentless else False)
             items = [build(item) for item in node.items]
-            return nodes.SequenceNode(_SEQ, items, start, end, flow)
+            return nodes.SequenceNode(_TAG + "seq", items, start, end, flow)
         assert isinstance(node, tree.MappingNode)
-        pairs = [(build(key, True), build(value)) for key, value in node.pairs]
-        return nodes.MappingNode(_MAP, pairs, start, end, node.flow)
+        pairs = [(build(key), build(value)) for key, value in node.pairs]
+        return nodes.MappingNode(_TAG + "map", pairs, start, end, node.flow)
 
     return build(root)
 
@@ -99,7 +104,6 @@ def dump_options(
     tags: dict[str, str] | None = None,
     sort_keys: bool = False,
     mode: str = "yays",
-    quote_typed_strings: bool = False,
     layout: tuple[int, int, int] | None = None,
     explicit: frozenset[str] = frozenset(),
 ) -> DumpOptions:
@@ -138,7 +142,6 @@ def dump_options(
             default_flow_style=default_flow_style,
             default_style=default_style,
             allow_unicode=bool(allow_unicode),
-            quote_typed_strings=bool(quote_typed_strings),
             explicit_start=bool(explicit_start),
             explicit_end=bool(explicit_end),
             width=width if width is not None else 80,
@@ -158,7 +161,7 @@ def dump(
     ``document`` is the one an unchanged scalar root was loaded from."""
     reporter = Reporter()
     formats: dict[int, tuple[object, object]] | None = {} if roundtrip else None
-    tree = represent(data, reporter, options.sort_keys, formats)
+    tree = represent(data, reporter, options.sort_keys, formats, options.emit.mode == "json")
     if formats is not None and document is not None:
         formats[0] = (document, True)
     return emit(tree, options.emit, formats)  # type: ignore[arg-type]
