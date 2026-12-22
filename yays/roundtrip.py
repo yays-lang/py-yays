@@ -93,7 +93,7 @@ class _Builder:
         #: ranges that are inside it (comments there are not kept).
         self.flow_ranges: dict[int, list[tuple[int, float]]] = {}
         self.ends: dict[int, int] = {}  # line -> where the content on it ends
-        self.body: set[int] = set()  # lines inside block scalar bodies
+        self.body: set[int] = set()  # lines inside a value, whose comments are not kept
         self.blank_ok: set[int] = set()  # blank lines after a clip or strip body
         self.memo: dict[int, object] = {}  # snapshots of the collections built
         #: For each block scalar: its last raw line and (column of its lines, keep).
@@ -181,6 +181,7 @@ class _Builder:
 
     def flow(self, node: Node) -> None:
         self.mark(node.end_line, node.end_column)
+        self.body.update(range(node.line + 1, node.end_line))
         if node.end_line > node.line:
             ranges = self.flow_ranges
             ranges.setdefault(node.line, []).append((node.column, float("inf")))
@@ -304,6 +305,10 @@ class _Builder:
             self.mark_body(node)
         elif node.style != "":
             self.mark(node.end_line, node.end_column)
+            if node.end_line > node.line:
+                # The rest of its first line and its other lines are its text.
+                self.mark(node.line, len(self.lines[node.line]))
+                self.body.update(range(node.line + 1, node.end_line))
 
     def mark_body(self, node: ScalarNode) -> None:
         first, stop = node.line + 1, min(node.end_line, len(self.lines))
@@ -372,12 +377,14 @@ class _Builder:
             here = anchors.get(ln)
             col = self.comment_at(ln)
             if here is None:
-                if stripped.startswith("#") and col is not None and not self.in_flow(ln, col):
-                    pending.append((ln, col))
-                elif col is not None and ln in value_ends and not self.in_flow(ln, col):
+                if col is None or self.in_flow(ln, col):
+                    continue
+                if ln in value_ends:
                     # The value moves up to its key's line, so the comment is placed
                     # as a new one would be.
                     value_ends[ln].entry.eol = Eol(self.lines[ln][col:].rstrip())
+                elif stripped.startswith("#"):
+                    pending.append((ln, col))
                 continue
             self.flush(pending, previous, min(here, key=lambda a: a.depth), root_format)
             pending = []

@@ -85,7 +85,7 @@ class Parser:
         self.depth = 0
         # Quoted scalars may be scanned twice (once while looking for a key);
         # caching them keeps surrogate pairs from being reported twice.
-        self._quoted: dict[tuple[int, int], tuple[ScalarNode, int]] = {}
+        self._quoted: dict[tuple[int, int], tuple[ScalarNode, tuple[int, int]]] = {}
 
     # -- errors -----------------------------------------------------------------
 
@@ -187,14 +187,7 @@ class Parser:
         node = self.parse_block_node(ln, indent, -1, root=True)
         after = self.next_content(self.ln)
         if after is not None:
-            if isinstance(node, ScalarNode) and node.style == "plain":
-                self.error(
-                    "multi-line plain scalars are not permitted (SPEC §9.1 rule 1); "
-                    "quote the value or use a block scalar",
-                    after,
-                    self.indent_of(after),
-                    ScannerError,
-                )
+            self.check_continuation(node, after, self.indent_of(after), -1)
             if isinstance(node, (MappingNode, SequenceNode)) and self.lines[ln][indent] not in "[{":
                 self.error(
                     "this line is indented less than the root collection (SPEC §6.4, §7.1)",
@@ -235,7 +228,7 @@ class Parser:
         line = self.lines[ln]
         if _seq_entry(line, col):
             return self.parse_block_sequence(ln, col, shares_indent=False)
-        key = self.try_implicit_key(ln, col)
+        key = self.try_implicit_key(ln, col, n)
         if key is not None:
             return self.parse_block_mapping(ln, col, key)
         if line[col] in "|>":
@@ -279,6 +272,15 @@ class Parser:
                     node.column,
                 )
             if _ws_or_eol(line, j + 1):
+                if node.end_line != node.line and isinstance(node, ScalarNode):
+                    self.error(
+                        "':' followed by whitespace is not permitted in a plain scalar "
+                        "(SPEC §9.1 rule 3); check the indentation of this line, or quote "
+                        "the value",
+                        ln,
+                        j,
+                        ScannerError,
+                    )
                 self.error(
                     "a mapping cannot start on the same line as the key of its parent "
                     "mapping (SPEC §7.2 rule 8)",
@@ -296,13 +298,15 @@ class Parser:
             j,
         )
 
-    def try_implicit_key(self, ln: int, col: int) -> tuple[ScalarNode, int] | None:
+    def try_implicit_key(self, ln: int, col: int, n: int) -> tuple[ScalarNode, int] | None:
         """If a key followed by ``:`` and whitespace starts at (ln, col), return
-        the key node and the column of the ``:``."""
+        the key node and the column of the ``:``. ``n`` is the indentation of the
+        block collection that would contain it as a value."""
         line = self.lines[ln]
         char = line[col]
         if char in "\"'":
-            node, end = self.scan_quoted(ln, col)
+            node, (end_ln, end) = self.scan_quoted(ln, col, n)
+            line = self.lines[end_ln]
         elif plain_first_ok(line, col, False):
             end = plain_end(line, col, False)
             node = ScalarNode(ln, col, line[col:end], "plain", end_line=ln, end_column=end)
@@ -315,6 +319,10 @@ class Parser:
         return node, colon
 
     def check_key(self, key: ScalarNode, colon: int) -> None:
+        if key.end_line != key.line:
+            self.error(
+                "a mapping key must be on a single line (SPEC §9.5 rule 1)", key.line, key.column
+            )
         if key.style == "plain" and key.value.endswith(":"):
             self.error(
                 "a plain scalar must not end with ':' (SPEC §9.1 rule 3); quote it",
@@ -389,9 +397,9 @@ class Parser:
                 self.ln = nxt
                 break
             if indent > m:
-                self.bad_indent(nxt, indent, value)
+                self.bad_indent(nxt, indent, value, m)
             ln = nxt
-            found = self.try_implicit_key(ln, m)
+            found = self.try_implicit_key(ln, m, -1)
             if found is None:
                 self.not_a_key(ln, m)
             key = found  # type: ignore[assignment]
@@ -413,7 +421,7 @@ class Parser:
                 ln,
                 j,
             )
-        if self.try_implicit_key(ln, j) is not None:
+        if self.try_implicit_key(ln, j, m) is not None:
             self.error(
                 "a mapping cannot start on the same line as the key of its parent "
                 "mapping (SPEC §7.2 rule 8)",
@@ -439,16 +447,43 @@ class Parser:
         self.ln = nxt
         return empty
 
-    def bad_indent(self, ln: int, indent: int, previous: Node) -> None:
-        if isinstance(previous, ScalarNode) and previous.style == "plain":
+    def bad_indent(self, ln: int, indent: int, previous: Node, n: int) -> None:
+        self.check_continuation(previous, ln, indent, n)
+        self.error("unexpected indentation (SPEC §7.1)", ln, indent)
+
+    def check_continuation(
+        self, previous: Node, ln: int, col: int, n: int, in_flow: bool = False
+    ) -> None:
+        """Raise an error if (ln, col) would continue a plain scalar but for a
+        comment or a tab in the indentation before it."""
+        if (
+            not isinstance(previous, ScalarNode)
+            or previous.style != "plain"
+            or (in_flow and not plain_first_ok(self.lines[ln], col, True))
+        ):
+            return
+        between = range(previous.end_line + 1, ln)
+        after = self.lines[previous.end_line][previous.end_column :]
+        if any(
+            text.lstrip(WHITE).startswith("#")
+            for text in [after, *(self.lines[k] for k in between)]
+        ):
+            hint = "add a ',' before it" if in_flow else "use a block scalar"
             self.error(
-                "multi-line plain scalars are not permitted (SPEC §9.1 rule 1); "
-                "quote the value or use a block scalar",
+                "a plain scalar cannot continue after a comment (SPEC §9.6 rule 4); "
+                f"quote the value or {hint}",
                 ln,
-                indent,
+                col,
                 ScannerError,
             )
-        self.error("unexpected indentation (SPEC §7.1)", ln, indent)
+        for k in between:
+            if not self._blank_in_scalar(k, n):
+                self.error(
+                    "tabs are not permitted in indentation (SPEC §9.6 rule 2)",
+                    k,
+                    self.lines[k].index("\t"),
+                    ScannerError,
+                )
 
     def parse_block_sequence(self, ln: int, m: int, shares_indent: bool) -> SequenceNode:
         """Parse a block sequence whose ``-`` indicators are at column ``m``.
@@ -473,7 +508,7 @@ class Parser:
                 self.ln = nxt
                 break
             if indent > m:
-                self.bad_indent(nxt, indent, value)
+                self.bad_indent(nxt, indent, value, m)
             if not _seq_entry(self.lines[nxt], m):
                 if shares_indent:
                     node.end_line, node.end_column = nxt, indent
@@ -495,7 +530,7 @@ class Parser:
         if j >= len(line) or line[j] == "#":
             return self.parse_next_line_value(ln, m, m, in_sequence=True)
         char = line[j]
-        if _seq_entry(line, j) or (char not in "|>" and self.try_implicit_key(ln, j)):
+        if _seq_entry(line, j) or (char not in "|>" and self.try_implicit_key(ln, j, m)):
             if "\t" in line[m + 1 : j]:
                 self.error(
                     "a compact collection must be separated from '-' by spaces only "
@@ -506,7 +541,7 @@ class Parser:
                 )
             if _seq_entry(line, j):
                 return self.parse_block_sequence(ln, j, shares_indent=False)
-            key = self.try_implicit_key(ln, j)
+            key = self.try_implicit_key(ln, j, m)
             return self.parse_block_mapping(ln, j, key)  # type: ignore[arg-type]
         if char in "|>":
             return self.parse_block_scalar(ln, j, m)
@@ -709,11 +744,13 @@ class Parser:
         if char == "{":
             return self.parse_flow_mapping(ln, col, n)
         if char in "\"'":
-            node, end = self.scan_quoted(ln, col)
-            return node, (ln, end)
-        return self.scan_plain(ln, col, in_flow)
+            return self.scan_quoted(ln, col, n)
+        node, _ = self.scan_plain(ln, col, in_flow)
+        return self.continue_plain(node, n, in_flow)
 
-    def scan_plain(self, ln: int, col: int, in_flow: bool) -> tuple[ScalarNode, tuple[int, int]]:
+    def scan_plain(self, ln: int, col: int, in_flow: bool) -> tuple[ScalarNode, int]:
+        """Scan one line of a plain scalar at (ln, col); return it and the column
+        after it."""
         self.check_node_start(ln, col, in_flow)
         line = self.lines[ln]
         end = plain_end(line, col, in_flow)
@@ -725,7 +762,47 @@ class Parser:
                 col,
                 ScannerError,
             )
-        return ScalarNode(ln, col, text, "plain", end_line=ln, end_column=end), (ln, end)
+        return ScalarNode(ln, col, text, "plain", end_line=ln, end_column=end), end
+
+    def continue_plain(
+        self, node: ScalarNode, n: int, in_flow: bool
+    ) -> tuple[ScalarNode, tuple[int, int]]:
+        """Add the lines that continue a plain scalar (SPEC §9.6 rule 3)."""
+        lines = self.lines
+        ln, end = node.end_line, node.end_column
+        parts = [node.value]
+        while _skip_white(lines[ln], end) == len(lines[ln]):
+            nxt = ln + 1
+            while nxt < self.end and self._blank_in_scalar(nxt, n):
+                nxt += 1
+            if nxt >= self.end:
+                break
+            line = lines[nxt]
+            start = _skip_white(line, 0)
+            if not self._indented(nxt, n) or line[start] == "#":
+                break
+            if in_flow and line[start] in FLOW_INDICATORS:
+                break
+            if line[start] == ":" and not plain_first_ok(line, start, in_flow):
+                break
+            breaks = nxt - ln - 1
+            ln, end = nxt, plain_end(line, start, in_flow)
+            parts.append("\n" * breaks or " ")
+            parts.append(line[start:end])
+        node.value = "".join(parts)
+        node.end_line, node.end_column = ln, end
+        return node, (ln, end)
+
+    def _indented(self, ln: int, n: int) -> bool:
+        """Whether a line is indented as a continuation line inside a block
+        collection at indentation ``n`` must be (SPEC §9.6 rule 2)."""
+        return self.lines[ln].startswith(" " * (n + 1))
+
+    def _blank_in_scalar(self, ln: int, n: int) -> bool:
+        """Whether a line is a blank line of a scalar: spaces, and tabs only after
+        the required indentation (SPEC §9.6 rule 2)."""
+        line = self.lines[ln]
+        return not line.strip(" ") or (not line.strip(WHITE) and self._indented(ln, n))
 
     def skip_sep(
         self, ln: int, col: int, n: int, opened: tuple[int, int], kind: str
@@ -762,25 +839,11 @@ class Parser:
                 )
             col = spaces
 
-    def _flow_followup(
-        self, item: Node, item_end: tuple[int, int], found: tuple[int, int], closer: str
-    ) -> None:
+    def _flow_followup(self, item: Node, found: tuple[int, int], closer: str, n: int) -> None:
         """Raise the error for an unexpected token after a flow entry."""
         ln, col = found
         char = self.lines[ln][col]
-        if (
-            ln != item_end[0]
-            and isinstance(item, ScalarNode)
-            and item.style == "plain"
-            and char not in "[{\"'"
-            and plain_first_ok(self.lines[ln], col, True)
-        ):
-            self.error(
-                "multi-line plain scalars are not permitted (SPEC §9.1 rule 1); quote the value",
-                ln,
-                col,
-                ScannerError,
-            )
+        self.check_continuation(item, ln, col, n, in_flow=True)
         self.error(f"expected ',' or {closer!r}, found {char!r}", ln, col)
 
     def parse_flow_sequence(
@@ -823,7 +886,7 @@ class Parser:
                 continue
             if char == "]":
                 break
-            self._flow_followup(item, item_end, (ln, col), "]")
+            self._flow_followup(item, (ln, col), "]", n)
         self.leave()
         node.end_line, node.end_column = ln, col + 1
         return node, (ln, col + 1)
@@ -832,7 +895,10 @@ class Parser:
         line = self.lines[ln]
         char = line[col]
         if char in "\"'":
-            return self.scan_quoted(ln, col)
+            key, (end_ln, end) = self.scan_quoted(ln, col, n)
+            if end_ln != ln:
+                self.error("a mapping key must be on a single line (SPEC §9.5 rule 1)", ln, col)
+            return key, end
         if char in "[{":
             _, (end_ln, end_col) = self.parse_flow_node(ln, col, n, in_flow=True)
             after = self.lines[end_ln]
@@ -840,8 +906,7 @@ class Parser:
             if j < len(after) and after[j] == ":":
                 self.error("a flow collection cannot be a mapping key (SPEC §3.2 rule 1)", ln, col)
             self.error("expected a key in the flow mapping", ln, col)
-        key, (_, end) = self.scan_plain(ln, col, in_flow=True)
-        return key, end
+        return self.scan_plain(ln, col, in_flow=True)
 
     def parse_flow_mapping(self, ln: int, col: int, n: int) -> tuple[MappingNode, tuple[int, int]]:
         self.enter(ln, col)
@@ -898,6 +963,12 @@ class Parser:
                         found_ln,
                         found_col,
                     )
+                if key.style == "plain" and colon >= len(line) and found not in ",}[]{":
+                    self.error(
+                        "a mapping key must be on a single line (SPEC §9.5 rule 1)",
+                        key.line,
+                        key.column,
+                    )
                 if found in ",}":
                     message = "every pair in a flow mapping must have a value (SPEC §8.2 rule 5)"
                     if key.style == "plain" and ":" in key.value:
@@ -930,74 +1001,101 @@ class Parser:
                     ln,
                     col,
                 )
-            self._flow_followup(value, value_end, (ln, col), "}")
+            self._flow_followup(value, (ln, col), "}", n)
         self.leave()
         node.end_line, node.end_column = ln, col + 1
         return node, (ln, col + 1)
 
     # -- quoted scalars ------------------------------------------------------------
 
-    def scan_quoted(self, ln: int, col: int) -> tuple[ScalarNode, int]:
-        """Scan a quoted scalar at (ln, col); return it and the column after it."""
+    def scan_quoted(self, ln: int, col: int, n: int) -> tuple[ScalarNode, tuple[int, int]]:
+        """Scan a quoted scalar at (ln, col) inside a block collection at
+        indentation ``n``; return it and the position after it."""
         cached = self._quoted.get((ln, col))
         if cached is None:
-            if self.lines[ln][col] == "'":
-                cached = self._scan_single(ln, col)
-            else:
-                cached = self._scan_double(ln, col)
-            self._quoted[(ln, col)] = cached
+            scan = self._scan_single if self.lines[ln][col] == "'" else self._scan_double
+            cached = self._quoted[(ln, col)] = scan(ln, col, n)
         return cached
 
-    def _scan_single(self, ln: int, col: int) -> tuple[ScalarNode, int]:
+    def _next_quoted_line(self, ln: int, opened: tuple[int, int], n: int) -> tuple[int, int, int]:
+        """The line that continues a quoted scalar after line ``ln``, the column its
+        text starts at, and the number of blank lines before it (SPEC §9.6)."""
+        lines = self.lines
+        nxt = ln + 1
+        while nxt < self.end and self._blank_in_scalar(nxt, n):
+            nxt += 1
+        single = lines[opened[0]][opened[1]] == "'"
+        if nxt >= self.end:
+            self.error(
+                f"unterminated {'single' if single else 'double'}-quoted scalar; it reaches "
+                f"the end of the document (SPEC §9.{2 if single else 3})",
+                *opened,
+                ScannerError,
+            )
+        line = lines[nxt]
+        if not self._indented(nxt, n):
+            spaces = len(line) - len(line.lstrip(" "))
+            self.error(
+                "tabs are not permitted in indentation (SPEC §9.6 rule 2)"
+                if line[spaces] == "\t"
+                else "this line of the quoted scalar must be indented more than the block "
+                "collection that contains it (SPEC §9.6 rule 2); is a closing quote missing?",
+                nxt,
+                spaces,
+                ScannerError,
+                "while scanning a quoted scalar",
+                opened,
+            )
+        return nxt, _skip_white(line, 0), nxt - ln - 1
+
+    def _scan_single(self, ln: int, col: int, n: int) -> tuple[ScalarNode, tuple[int, int]]:
+        opened = (ln, col)
         line = self.lines[ln]
         parts = []
         i = col + 1
         while True:
             k = line.find("'", i)
             if k < 0:
-                self.error(
-                    "unterminated single-quoted scalar; quoted scalars must be on a "
-                    "single line (SPEC §9.2 rule 1)",
-                    ln,
-                    col,
-                    ScannerError,
-                )
+                parts.append(line[i:].rstrip(WHITE))
+                ln, i, blank = self._next_quoted_line(ln, opened, n)
+                line = self.lines[ln]
+                parts.append("\n" * blank or " ")
+                continue
             parts.append(line[i:k])
             if k + 1 < len(line) and line[k + 1] == "'":
                 parts.append("'")
                 i = k + 2
                 continue
-            return ScalarNode(ln, col, "".join(parts), "'", end_line=ln, end_column=k + 1), k + 1
+            end = (ln, k + 1)
+            return ScalarNode(*opened, "".join(parts), "'", end_line=ln, end_column=k + 1), end
 
-    def _scan_double(self, ln: int, col: int) -> tuple[ScalarNode, int]:
+    def _scan_double(self, ln: int, col: int, n: int) -> tuple[ScalarNode, tuple[int, int]]:
+        opened = (ln, col)
         line = self.lines[ln]
-        length = len(line)
         parts = []
         i = col + 1
         while True:
+            length = len(line)
             k = i
             while k < length and line[k] != '"' and line[k] != "\\":
                 k += 1
-            parts.append(line[i:k])
             if k >= length:
-                self.error(
-                    "unterminated double-quoted scalar; quoted scalars must be on a "
-                    "single line (SPEC §9.3 rule 1)",
-                    ln,
-                    col,
-                    ScannerError,
-                )
+                # Whitespace written as an escape is a part of its own, so it stays.
+                parts.append(line[i:].rstrip(WHITE))
+                ln, i, blank = self._next_quoted_line(ln, opened, n)
+                line = self.lines[ln]
+                parts.append("\n" * blank or " ")
+                continue
+            parts.append(line[i:k])
             if line[k] == '"':
-                node = ScalarNode(ln, col, "".join(parts), '"', end_line=ln, end_column=k + 1)
-                return node, k + 1
+                end = (ln, k + 1)
+                return ScalarNode(*opened, "".join(parts), '"', end_line=ln, end_column=k + 1), end
             if k + 1 >= length:
-                self.error(
-                    "escaped line breaks are not permitted; double-quoted scalars must "
-                    "be on a single line (SPEC §9.3 rule 1)",
-                    ln,
-                    k,
-                    ScannerError,
-                )
+                # An escaped line break (SPEC §9.6 rule 5).
+                ln, i, blank = self._next_quoted_line(ln, opened, n)
+                line = self.lines[ln]
+                parts.append("\n" * blank)
+                continue
             code = line[k + 1]
             if code in _ESCAPES:
                 parts.append(_ESCAPES[code])

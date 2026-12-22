@@ -93,8 +93,8 @@ empty:               # loads as null
     def test_sequence_entry_after_mapping_entries_is_an_error(self):
         rejects("a: 1\n- b", r"found a sequence entry")
 
-    def test_multi_line_plain_value_is_an_error(self):
-        rejects("a: b\n  c", r"multi-line plain scalars are not permitted")
+    def test_multi_line_plain_value_continues(self):
+        assert load("a: b\n  c") == {"a": "b c"}  # SPEC §9.6; test_multi_line.py
 
 
 class TestBlockSequences:

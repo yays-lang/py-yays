@@ -51,7 +51,8 @@ covers how py-yays realizes it in Python. In particular:
    U+2028 and other characters that are content in YAYS.
 3. **Parser.** A hand-written recursive-descent parser over those lines, following
    the grammar in SPEC Appendix A: block mappings and sequences by indentation,
-   flow collections, the three single-line scalar styles and block scalars. It
+   flow collections, the three flow scalar styles (plain and quoted, on one line or
+   several) and block scalars. It
    builds the node tree and decodes escapes in double-quoted scalars, including
    surrogate pairs, which it reports (or rejects, with `allow_surrogate_pairs=False`)
    because it knows their position. It recognizes the constructs YAYS excludes
@@ -88,7 +89,7 @@ covers how py-yays realizes it in Python. In particular:
    snapshot of each entry's value.
 
 **Why not PyYAML's scanner, parser and composer?** YAYS's grammar is small: no
-tags, anchors, explicit keys, directives or multi-line flow scalars. A direct
+tags, anchors, explicit keys or directives. A direct
 parser is easier to audit (DESIGN.md goal: strict input), gives specific messages
 for excluded YAML features, and avoids building token and event streams that
 YAYS does not need. The cost is that PyYAML's low-level APIs (`scan`, `parse`,

@@ -55,8 +55,8 @@ class TestSingleQuoted:
     def test_empty(self):
         assert load("''") == ""
 
-    def test_multi_line_is_an_error(self):
-        rejects("k: 'a\n  b'", r"unterminated single-quoted scalar.*\(SPEC §9\.2 rule 1\)")
+    def test_unterminated_is_an_error(self):
+        rejects("k: 'a\n  b", r"unterminated single-quoted scalar.*\(SPEC §9\.2\)")
 
 
 class TestDoubleQuoted:
@@ -102,11 +102,8 @@ class TestDoubleQuoted:
     def test_short_hex_escapes_are_errors(self, escape):
         rejects(f'"{escape}"', r"hexadecimal digits")
 
-    def test_escaped_line_break_is_an_error(self):
-        rejects('k: "a\\\n  b"', r"escaped line breaks are not permitted")
-
-    def test_multi_line_is_an_error(self):
-        rejects('k: "a\n  b"', r"unterminated double-quoted scalar.*\(SPEC §9\.3 rule 1\)")
+    def test_unterminated_is_an_error(self):
+        rejects('k: "a\n  b', r"unterminated double-quoted scalar.*\(SPEC §9\.3\)")
 
     def test_surrogate_pair_is_combined(self):
         # SPEC §9.3 rule 4.

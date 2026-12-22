@@ -132,8 +132,8 @@ class TestSeparation:
     def test_block_nodes_inside_flow_are_errors(self, text, match):
         rejects(text, match + r" collections \(SPEC §8\.3 rule 3\)")
 
-    def test_multi_line_plain_scalar_is_an_error(self):
-        rejects("[a\n b]", r"multi-line plain scalars are not permitted")
+    def test_multi_line_plain_scalar_continues(self):
+        assert load("[a\n b]") == ["a b"]  # SPEC §9.6; test_multi_line.py
 
     def test_unterminated_is_an_error(self):
         error = rejects("a: [b,\n  c", r"unterminated flow sequence")

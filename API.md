@@ -203,7 +203,7 @@ PyYAML's keywords, with py-yays's treatment:
 | `default_style` | `None` | yays mode: the preferred scalar style (`'"'`, `"'"`, `'|'`, `'>'`), used where it represents the string exactly. `'>'` writes a folded block scalar, folded at `width`, where one represents the string simply (DESIGN.md, "`default_style='>'` writes folded block scalars"), and a literal one otherwise. |
 | `canonical` | `None` | Only `None` or `False`. PyYAML's canonical form uses tags and explicit keys. |
 | `indent` | `None` (2) | yays mode: block indentation, as PyYAML. json mode: as `json.dumps` (`None` writes one line). |
-| `width` | `None` (80) | yays mode: the line width for flow collections, as PyYAML: once a line has passed `width` columns, the next entry of a flow collection starts a new line (DESIGN.md, "Flow collections wrap at `width`"). `None`, 0, a negative value, or one of at most twice the indentation, means 80; `float("inf")` never wraps. Plain and quoted scalars are never broken, since YAYS keeps them single-line (SPEC §9.1-§9.3); folded block scalars (`default_style='>'`) are folded at `width`. json mode: ignored; its layout follows `indent`. |
+| `width` | `None` (80) | yays mode: the line width for flow collections, as PyYAML: once a line has passed `width` columns, the next entry of a flow collection starts a new line (DESIGN.md, "Flow collections wrap at `width`"). `None`, 0, a negative value, or one of at most twice the indentation, means 80; `float("inf")` never wraps. Plain and quoted scalars are never broken (SPEC §12.5 rule 6); folded block scalars (`default_style='>'`) are folded at `width`. json mode: ignored; its layout follows `indent`. |
 | `allow_unicode` | `None` (false) | yays mode: as PyYAML; when false, non-ASCII characters are escaped (`\xE9`, `\U0001F600`). json mode: BMP characters as `\uHHHH`; characters above U+FFFF are written raw, since JSON can only escape them as surrogate pairs, which SPEC §12.6 rule 5 forbids (**Proposed**). |
 | `line_break` | `None` | Only `None` or `"\n"`. YAYS output uses LF (SPEC §4.3). |
 | `encoding` | `None` | `None` or `"utf-8"`. YAYS is UTF-8 only (SPEC §4.1). |
@@ -446,7 +446,9 @@ entry are written.
   block collection below it is written that way, with the collection on the
   following lines, so the two lines' comments stay apart. Where several entries start on one line
   (`- a: 1  # c`, `- - x  # c`), it belongs to the innermost, as in ruamel.yaml.
-  Its column is kept relative to the entry's column.
+  Its column is kept relative to the entry's column. A comment after the last
+  line of a flow collection or of a plain or quoted scalar on several lines belongs
+  to the entry too; when the entry is written again, it follows the new value.
 - *Comment lines and blank lines before an entry* belong to the entry that
   follows them, with each comment's column relative to that entry's; on a line
   where several entries start, to the outermost (the sequence item before
@@ -480,6 +482,11 @@ style (`|` or `>`), and for a folded scalar the places its lines were folded,
 while its text is unchanged; each null's spelling (`null`, `~`, `Null`, `NULL`
 or empty); and with `preserve_quotes` each quoted scalar's and quoted key's
 quotes.
+
+A plain or quoted scalar on several lines (SPEC §9.6) loads as its folded text, a
+`str` like any other. Its lines are kept while its entry is written back as read
+("Line for line"); when a setting re-indents or rewrites the entry, or its value
+changes, it is written on one line or as a block scalar.
 
 **Line for line.** An entry (a key and its value, or a sequence item) that the
 program has not changed, and that is still where it was read, is written

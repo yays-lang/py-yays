@@ -58,7 +58,7 @@ class TestWidth:
 
     @pytest.mark.parametrize("flow", [True, False])
     def test_scalars_are_never_broken(self, flow):
-        # SPEC §9.1 rule 1: a scalar stays on one line, though PyYAML would fold it.
+        # SPEC §12.5 rule 6: a scalar stays on one line, though PyYAML would fold it.
         text = " ".join(WORDS)
         out = dump({"k": text}, default_flow_style=flow, width=20)
         assert out == ("{k: " + text + "}\n" if flow else "k: " + text + "\n")

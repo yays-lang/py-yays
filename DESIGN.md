@@ -85,7 +85,7 @@ Each load error raises the class nearest to PyYAML's for the same kind of proble
 | Class | Raised for |
 |-------|------------|
 | `ReaderError` | Encodings other than UTF-8, invalid UTF-8, characters not allowed raw, a byte order mark after the start, a lone CR |
-| `ScannerError` | Malformed scalars (unterminated quotes, bad escapes, surrogates, plain scalars that end with `:` or span lines), block scalar headers, tabs in indentation |
+| `ScannerError` | Malformed scalars (unterminated quotes, bad escapes, surrogates, plain scalars that end with `:` or that a comment interrupts, quoted scalars with a badly indented line), block scalar headers, tabs in indentation |
 | `ParserError` | Document structure (markers, directives, empty documents, indentation, flow syntax) and the YAML features YAYS excludes (anchors, tags, explicit keys, ...) |
 | `ConstructorError` | Duplicate keys |
 
@@ -115,8 +115,9 @@ The round-trip tests load the output with PyYAML's `BaseLoader` to check this.
 
 ### Multi-line strings are literal block scalars
 
-PyYAML writes a multi-line string as a double-quoted scalar with `\n` escapes
-or as a multi-line quoted scalar, which YAYS does not permit. py-yays writes a
+PyYAML writes a string with line breaks as a single-quoted scalar on several lines,
+in which each line break is a blank line, or double-quoted with `\n` escapes when it
+holds a character that needs one. py-yays reads both (SPEC §9.6) and writes a
 literal block scalar (`|`) wherever one represents the string exactly, with the
 chomping indicator that keeps its trailing line breaks, and double quotes
 otherwise (for example when the string holds a CR or a character that needs an
@@ -140,8 +141,8 @@ or `-` before the collection. A closing
 bracket is never moved to a line of its own, and an empty `[]` or `{}` is never
 broken. `width` defaults to 80; `None`, 0, a negative value or one of at most
 twice the indentation means 80, and `float("inf")` never wraps, as in PyYAML.
-Plain and quoted scalars are never broken, since YAYS keeps them single-line
-(SPEC §9.1-§9.3).
+Plain and quoted scalars are never broken: a dumper should not write them on several
+lines (SPEC §12.5 rule 6), although loaders read them.
 Decided 2026-11-22 (the owner: "respect input width, default to pyyaml width").
 
 ### `default_style='>'` writes folded block scalars
