@@ -284,7 +284,7 @@ class TestYaysMode:
         assert dump({text: text}) == f"{text}: {text}\n"
 
     def test_null_like_keys_are_always_quoted(self):
-        # SPEC Appendix B, Q9: py-yays quotes keys that YAML 1.2 would read as null.
+        # SPEC §12.4 rule 4.
         assert dump({"null": 1, "~": 2, "x": 3}) == "'null': 1\n'~': 2\nx: 3\n"
 
     def test_flow_styles(self):
@@ -314,6 +314,7 @@ class TestYaysMode:
     def test_sort_keys_by_value(self):
         # API.md: by value where Python can compare the keys, else by text.
         assert dump({10: 1, 9: 2, 9.5: 3}, sort_keys=True) == "9: 2\n9.5: 3\n10: 1\n"
+        assert dump({10: 1, 9: 2}, sort_keys=True, mode="json") == '{"9": 2, "10": 1}\n'
         assert dump({None: 1, "b": 2, True: 3}, sort_keys=True) == "b: 2\nnull: 1\ntrue: 3\n"
 
     def test_sort_keys(self):

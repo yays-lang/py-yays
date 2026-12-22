@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""SPEC §12.4 rule 2: loading dumped output gives the input with casts applied.
+"""SPEC §12.4 rule 2: loading dumped output gives the input, with string keys in json mode.
 
 Random data is generated from tricky strings and every accepted type, then
 dumped in both modes with several options. The output is also checked with
-``json.loads`` (json mode) and PyYAML's BaseLoader (yays mode).
+``json.loads`` (json mode) and PyYAML (yays mode).
 """
 
 from __future__ import annotations

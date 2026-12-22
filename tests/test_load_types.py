@@ -6,12 +6,12 @@ from __future__ import annotations
 import logging
 import math
 import random
+import sys
 
 import pytest
 
 import yays
 from helpers import load, rejects, reports, typed
-from yays.schema import core_type, yaml11_type
 
 yaml = pytest.importorskip("yaml")
 
@@ -97,6 +97,8 @@ class TestPlainScalars:
 
 def test_yaml11_types_are_pyyamls():
     """SPEC §11.3's table against PyYAML's resolver, on generated text."""
+    from yays.schema import core_type, yaml11_type
+
     rng = random.Random(1122)
     resolver = yaml.resolver.Resolver()
     for _ in range(60_000):
@@ -118,11 +120,26 @@ def test_yaml11_types_are_pyyamls():
         ("k: 1e999", r"1e999 is too large for a Python float \(SPEC §13\.4\)"),
         ("k: -1.0e+999", r"too large for a Python float"),
         ("k: " + "1" * 5000, r"more digits than Python converts .*SPEC §13\.4"),
+        # Hexadecimal has no digit limit in Python, but could not be written again.
+        ("k: 0x" + "f" * 4000, r"more digits than Python converts"),
+        ("{ 1e999: v }", r"1e999 is too large for a Python float"),
     ],
 )
 def test_numbers_python_cannot_hold_are_errors(text, match):
     error = rejects(text, match, yays.ConstructorError)
-    assert (error.problem_mark.line, error.problem_mark.column) == (0, 3)
+    assert (error.problem_mark.line, error.problem_mark.column) == (0, 3 if text[0] == "k" else 2)
+    # As text there is nothing to hold (SPEC §11.1).
+    assert yays.load("1e999: [-1e999, 1]", yays.BaseLoader) == {"1e999": ["-1e999", "1"]}
+    assert yays.load("1" * 5000, yays.BaseLoader) == "1" * 5000
+
+
+def test_a_lower_digit_limit():
+    limit = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(640)
+    try:
+        rejects("0x" + "f" * 1000 + ": 1", "more digits than Python converts", yays.YAMLError)
+    finally:
+        sys.set_int_max_str_digits(limit)
 
 
 def test_integers_are_exact():

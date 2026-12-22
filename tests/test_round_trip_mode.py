@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import copy
 import io
+import math
 import random
 import time
 
@@ -642,6 +643,11 @@ class TestTypedScalars:
             ),
             ("v: [[0x1, 'a'], 2]\n", lambda d: d["v"].append(3), "v: [[0x1, a], 2, 3]\n"),
             ("v:\n- 3.10\n- 3.11\n", lambda d: d["v"].append(3.12), "v:\n- 3.10\n- 3.11\n- 3.12\n"),
+            # So is other plain text, which the settings would quote.
+            ("on: 1  # c\n", lambda d: d.update({"on": 2}), "on: 2  # c\n"),
+            ("on: [push, no]\n", lambda d: d["on"].append("no"), "on: [push, no, 'no']\n"),
+            ("k: {yes: 1, 'no': 2}\n", lambda d: d["k"].update(yes=3), "k: {yes: 3, 'no': 2}\n"),
+            ("k: [a, 'b']\n", lambda d: d["k"].append("c"), "k: [a, b, c]\n"),
             # A key taken out and added again is new.
             ("0x1: b\nc: d\n", lambda d: d.__setitem__(1, d.pop(1)), "c: d\n1: b\n"),
             ("0x1: b\nc: d\n", lambda d: d.__setitem__(True, d.pop(1)), "c: d\ntrue: b\n"),
@@ -682,6 +688,59 @@ class TestTypedScalars:
             else:
                 data[path] = new
             assert text_of(y, data) == template.format(text)
+
+    @pytest.mark.parametrize("by_setting", [True, False])
+    @pytest.mark.parametrize(
+        ("text", "out"),
+        [
+            ("a,b: 1\nc: d\n", "{'a,b': 1, c: d}\n"),
+            ("a[b: p, q\n'{': yes\n", "{'a[b': 'p, q', '{': yes}\n"),
+            ("- p, q\n- 0x1\n- ']'\n", "['p, q', 0x1, ']']\n"),
+        ],
+    )
+    def test_plain_block_text_in_a_flow_collection(self, text, out, by_setting):
+        # "," "[" "]" "{" "}" are plain text only outside flow collections (SPEC §9.1).
+        y = rt()
+        data = y.load(text)
+        if by_setting:
+            y.default_flow_style = True
+        else:
+            data.fa.set_flow_style()
+        assert text_of(y, data) == out
+        assert typed(load(out)) == typed(data)
+
+    @pytest.mark.parametrize(
+        ("text", "key", "out"),
+        [
+            ("1: a  # c\n", True, "true: x\n"),
+            ("true: a\n", 1.0, "1.0: x\n"),
+            ("k: {1: a}\n", True, "k: {true: x}\n"),
+            ("0.0: a\n", -0.0, "-0.0: x\n"),
+            ("0x1: a  # c\n", 1, "0x1: x  # c\n"),
+            (".NaN: a\n", math.nan, ".NaN: x\n"),
+        ],
+    )
+    def test_insert_over_a_key_python_holds_equal(self, text, key, out):
+        y = rt()
+        data = y.load(text)
+        (data["k"] if "k" in data else data).insert(0, key, "x")
+        assert text_of(y, data) == out
+        assert typed(load(out)) == typed(data)
+
+    def test_sign_of_a_zero_key(self):
+        y = rt()
+        data = y.load("k:\n  0.0: a\n")
+        data["k"][-0.0] = data["k"].pop(0.0)
+        assert text_of(y, data) == "k:\n  -0.0: a\n"
+
+    def test_nan_key_is_found(self):
+        y = rt()
+        data = y.load(".nan: a\nb: c\n")
+        assert data == load(".nan: a\nb: c\n")
+        data[math.nan] = "z"
+        assert text_of(y, data) == ".nan: z\nb: c\n"
+        del data[math.nan]
+        assert text_of(y, data) == "b: c\n"
 
     def test_arithmetic(self):
         y = rt()
