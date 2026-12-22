@@ -4,8 +4,8 @@ The public API of py-yays: functions, classes, keyword arguments, exceptions,
 warnings and log records, and how each relates to PyYAML. For a task-oriented
 guide, see [USAGE.md](USAGE.md); for the internals, [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Status: in development.** Phase 1 is implemented on `develop`; there is no
-release yet. Items marked **Proposed** are implemented as described but may still
+**Status: in development.** This document describes the code on `develop`; there is
+no release yet. Items marked **Proposed** are implemented as described but may still
 change; they are tracked in `yays-project/py-yays/TODO.md`.
 
 **Import name.** The import package is `yays`. This document writes it as
@@ -77,14 +77,15 @@ data, as PyYAML's `compose` does. Use it when the positions of values matter,
 for example to point a user at the line of a bad setting.
 
 - **stream** and **allow_surrogate_pairs** as for `safe_load`; **Loader** any
-  Loader class (they all behave the same).
+  Loader class. They all behave the same except `BaseLoader`, with which
+  `compose` accepts, rejects and reports what `load(stream, BaseLoader)` does.
 - **Returns** a `MappingNode`, `SequenceNode` or `ScalarNode` (see
   [Nodes](#nodes)).
-- **Raises** exactly what `safe_load` raises for the same input, including
+- **Raises** exactly what `load` raises for the same input and Loader, including
   `ConstructorError` for a duplicate key, which PyYAML's `compose` accepts: a
   document with a duplicate key is not a YAYS document (SPEC §3.2), and
   `compose` accepts exactly the documents `load` does.
-- **Warns and logs** exactly as `safe_load` does for the same input.
+- **Warns and logs** exactly as `load` does for the same input and Loader.
 
 ### `compose_all(stream, Loader=Loader, *, allow_surrogate_pairs=True)`
 
@@ -304,7 +305,7 @@ details are attributes of the log record:
 
 | PyYAML | Why |
 |--------|-----|
-| `add_implicit_resolver`, `add_path_resolver` | YAYS has one fixed set of types (SPEC §11.1). They raise `NotImplementedError`. |
+| `add_implicit_resolver`, `add_path_resolver` | YAYS has one fixed set of types (SPEC §11.2). They raise `NotImplementedError`. |
 | `YAMLObject`, `YAMLObjectMetaclass` | They work through tags, which YAYS does not have. They do not exist, so a class that derives from `yaml.YAMLObject` fails when it is defined. Instances of other classes are refused on dump like any other unknown type. |
 | `add_constructor`, `add_multi_constructor` | Not supported. Constructors for custom tags could never run, since YAYS has no tags; constructors for standard tags would change YAYS's types. They raise `NotImplementedError`. |
 | `add_representer`, `add_multi_representer` | Not supported: the dumper writes only the accepted types, so callers convert other values first. They raise `NotImplementedError`. |

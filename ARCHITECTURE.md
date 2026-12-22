@@ -4,13 +4,13 @@ How py-yays is put together, for contributors. [API.md](API.md) describes what
 users see, [DESIGN.md](DESIGN.md) why it behaves that way, and the specification
 (`SPEC.md` in the `yays-spec` repository) what the format is.
 
-**Status: implemented for Phase 1.** The code under `yays/` follows this
-structure; keep this document current as it changes.
+**Status: in development.** The code under `yays/` follows this structure;
+keep this document current as it changes.
 
 ## Overview
 
 ```text
-load:  str / bytes / file ─▶ Reader ─▶ Parser ─▶ nodes ─▶ Constructor ─▶ dict, list, str, None
+load:  str / bytes / file ─▶ Reader ─▶ Parser ─▶ nodes ─▶ Constructor ─▶ dict, list, str, int, float, bool, None
                                │          │                    │
                                └──────────┴─── Reporter ───────┘ ─▶ warnings, logging
                                                    │
@@ -20,7 +20,7 @@ dump:  dict, list, ... ─▶ Representer ─▶ nodes ─▶ Emitter ─▶ str
 Each call to a public function creates a **context** that holds the call's options
 and its **Reporter**, and passes it through the stages. Nothing is kept in global
 state, so concurrent calls do not affect each other, and "one warning per call"
-(SPEC §11.3) falls out of the design.
+(SPEC §11.5, §12.3) falls out of the design.
 
 ## Principles
 
@@ -69,9 +69,9 @@ covers how py-yays realizes it in Python. In particular:
    hold (SPEC §13.4). For `BaseLoader` it builds the data with every scalar as its
    text after the same check for duplicate keys, without Python's limits.
 6. **Composing.** `compose` runs steps 1 to 5, so it accepts, rejects and
-   reports exactly as `load` does, then converts the tree into the public node
-   classes of `nodes.py`, with YAYS's tags and PyYAML's marks, and discards the
-   data. The constructor and the converter decide types the same way, through
+   reports exactly as `load` does with the same Loader, then converts the tree
+   into the public node classes of `nodes.py`, with YAYS's tags and PyYAML's marks,
+   and discards the data. The constructor and the converter decide types the same way, through
    `schema.py` (`core_type`). Building the data it does
    not return costs time, but keeps one place that decides what is a valid
    document.

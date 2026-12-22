@@ -3,7 +3,7 @@
 A guide to loading and dumping YAYS with py-yays, and to moving existing PyYAML
 code over. [API.md](API.md) is the full reference.
 
-**Status: in development.** These examples run against the Phase 1 code on
+**Status: in development.** These examples run against the code on
 `develop` (the test suite checks them). Items marked **Proposed** in API.md may
 still change, and warning and error messages are not part of the API.
 

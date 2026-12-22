@@ -271,12 +271,12 @@ def add_implicit_resolver(*args: object, **kwds: object) -> None:
 
 
 def add_constructor(*args: object, **kwds: object) -> None:
-    """Not supported: YAYS has no tags (SPEC §3.1, §11.1)."""
+    """Not supported: YAYS has no tags (SPEC §3.1)."""
     refuse("add_constructor")
 
 
 def add_multi_constructor(*args: object, **kwds: object) -> None:
-    """Not supported: YAYS has no tags (SPEC §3.1, §11.1)."""
+    """Not supported: YAYS has no tags (SPEC §3.1)."""
     refuse("add_multi_constructor")
 
 
@@ -291,7 +291,7 @@ def add_representer(*args: object, **kwds: object) -> None:
 
 
 def add_path_resolver(*args: object, **kwds: object) -> None:
-    """Not supported: YAYS has no tags to resolve (SPEC §3.1, §11.1)."""
+    """Not supported: YAYS has no tags to resolve (SPEC §3.1)."""
     refuse("add_path_resolver")
 
 
