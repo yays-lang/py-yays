@@ -468,7 +468,9 @@ entry are written.
   entries it is indented at least as far as, and is written after that
   collection's last entry. An entry's column is its key's, or its `-`'s for a
   sequence item, so in `s:` then `- x` then `# about b` then `b: 1` the comment
-  belongs to `b`. ruamel.yaml always gives such a line to the nested collection.
+  belongs to `b`. A collection that a comment line does not belong to has ended
+  there: a later, deeper line belongs to the same owner as that line, or to one
+  further out. ruamel.yaml always gives such a line to the nested collection.
 - *Head comments*: the comment lines and blank lines before the first entry of
   the document belong to the root collection, not to its first entry, so
   deleting that entry keeps them, as in ruamel.yaml.

@@ -423,11 +423,13 @@ class _Builder:
                 blanks.append(ln)
                 continue
             # By column: no further than the next entry, it is that entry's; else
-            # the deepest closing collection it lines up with (API.md).
+            # the deepest closing collection it lines up with, of those that no
+            # comment line before it has closed (API.md).
             if following is not None and col <= following.column:
-                target = None
-            else:
-                target = next((c for c in closing if c[2] <= col), None)
+                closing = []
+            while closing and closing[0][2] > col:
+                del closing[0]
+            target = closing[0] if closing else None
             fmt, base = (target[1], target[2]) if target else (None, -1)
             lines = [Line("", 0) for _ in blanks] + [self.line_of(ln, col, base)]
             groups.append((fmt, [*blanks, ln], lines))
