@@ -9,10 +9,11 @@ import random
 import pytest
 
 import yays
-from helpers import dump, load, rejects
+from helpers import dump, load, rejects, reports
 from test_compose import compose, same_tree
 
 yaml = pytest.importorskip("yaml")
+ruamel_yaml = pytest.importorskip("ruamel.yaml")
 
 #: Documents with the text they load, for each rule of SPEC §9.6. PyYAML reads
 #: them the same way.
@@ -30,6 +31,8 @@ READ = [
     ('k: " \n  b\n  "\n', " b "),
     ("k: '\n\n  '\n", "\n"),
     ('k: "a\\t \n  b"\n', "a\t b"),
+    ("k: 'one\u00a0\n  \u00a0two'\n", "one\u00a0 \u00a0two"),  # not white space to YAML
+    ("k: 'one\t\n  two'\n", "one two"),
     # Rule 2: indentation.
     ("k: one\n two\n", "one two"),
     ("k:\n    one\n  two\n", "one two"),
@@ -50,6 +53,7 @@ READ = [
     ('k: "one \\\n   two"\n', "one two"),
     ('k: "one\\\n   \\  two"\n', "one  two"),
     ('k: "one\\ \n  two"\n', "one  two"),
+    ('k: "one\\\n  \\\ttwo"\n', "one\ttwo"),
     ('k: "one\\\n\n\n  two"\n', "one\n\ntwo"),
     ('k: "one\\\n  "\n', "one"),
     # Rule 7: the result is a string.
@@ -60,7 +64,9 @@ READ = [
 
 @pytest.mark.parametrize(("text", "value"), READ)
 def test_values(text: str, value: str) -> None:
-    assert load(text) == {"k": value}
+    with reports() as (warned, logged):
+        assert yays.safe_load(text) == {"k": value}
+    assert not warned and not logged  # rule 7: always a string, so never a cast
     assert load(text.replace("\n", "\r\n")) == {"k": value}
     assert yaml.safe_load(text) == {"k": value}
 
@@ -69,6 +75,7 @@ def test_values(text: str, value: str) -> None:
     ("text", "data"),
     [
         ("one\ntwo\n", "one two"),
+        ("'one\n---x\n ---\n ...'\n", "one ---x --- ..."),  # none is a marker (§6.2 rule 4)
         ("'one\n\ntwo'\n", "one\ntwo"),
         ("---\n  one\ntwo\n...\n", "one two"),
         ("- one\n  two\n- 'three\n  four'\n", ["one two", "three four"]),
@@ -94,6 +101,7 @@ def test_places(text: str, data: object) -> None:
 def test_tabs_after_the_indentation_are_dropped() -> None:
     """SPEC §9.6 rule 2; PyYAML rejects the plain one (SPEC §2.3)."""
     assert load("k: one\n  \ttwo") == {"k": "one two"}
+    assert load("'one\n\ttwo'") == "one two"
     assert load("k: 'one\n \t \n \ttwo'") == {"k": "one\ntwo"}
     assert load("k: one\n \t\n  two") == {"k": "one\ntwo"}
 
@@ -106,7 +114,11 @@ def test_tabs_after_the_indentation_are_dropped() -> None:
         ('k: "one\n"', r"must be indented more .*\(SPEC §9\.6 rule 2\)", 1, 0),
         ("k: 'one\n\ttwo'", r"tabs are not permitted in indentation \(SPEC §9\.6 rule 2\)", 1, 0),
         ("k: 'one\n\t\n  two'", r"tabs are not permitted in indentation", 1, 0),
-        ("k: one\n\t\n  two", r"unexpected indentation", 2, 2),
+        ("k: one\n\t\n  two", r"tabs are not permitted in indentation", 1, 0),
+        ("a:\n  k: one\n  two", r"expected a mapping entry", 2, 2),
+        ("k: one\n  : two", r"unexpected indentation", 1, 2),
+        ("k: [one\ntwo]", r"must be indented more .*\(SPEC §8\.3 rule 2\)", 1, 0),
+        ("k: ['one\ntwo']", r"must be indented more .*\(SPEC §9\.6 rule 2\)", 1, 0),
         ("k: one # c\n  two", r"cannot continue after a comment \(SPEC §9\.6 rule 4\)", 1, 2),
         ("k: one\n  # c\n  two", r"cannot continue after a comment \(SPEC §9\.6 rule 4\)", 2, 2),
         ("one # c\ntwo", r"cannot continue after a comment \(SPEC §9\.6 rule 4\)", 1, 0),
@@ -118,6 +130,9 @@ def test_tabs_after_the_indentation_are_dropped() -> None:
         ("k: x\n'a\n b': c", r"a mapping key must be on a single line \(SPEC §9\.5 rule 1\)", 1, 0),
         ("{'a\n b': c}", r"a mapping key must be on a single line \(SPEC §9\.5 rule 1\)", 0, 1),
         ("{a\n b: c}", r"a mapping key must be on a single line \(SPEC §9\.5 rule 1\)", 0, 1),
+        ("{a\n b}", r"a mapping key must be on a single line \(SPEC §9\.5 rule 1\)", 0, 1),
+        ('k: "one\n  \\q"', r"unknown escape sequence", 1, 2),
+        ('"\\ud83d\\\n\\ude00"', r"lone surrogates are not permitted", 0, 1),
         ("k: 'one\n  two", r"unterminated single-quoted scalar.*\(SPEC §9\.2\)", 0, 3),
         ('k: "one\n  two\n', r"unterminated double-quoted scalar.*\(SPEC §9\.3\)", 0, 3),
         ('k: "one\\', r"unterminated double-quoted scalar.*\(SPEC §9\.3\)", 0, 3),
@@ -128,6 +143,13 @@ def test_tabs_after_the_indentation_are_dropped() -> None:
 def test_errors(text: str, match: str, line: int, column: int) -> None:
     mark = rejects(text, match).problem_mark
     assert (mark.line, mark.column) == (line, column)
+
+
+def test_a_missing_quote_is_named() -> None:
+    """The error is on the next line, so it also says where the scalar starts."""
+    error = rejects("a: 'one\nb: two", r"is a closing quote missing\?", yays.error.ScannerError)
+    assert (error.context_mark.line, error.context_mark.column) == (0, 3)
+    assert (error.problem_mark.line, error.problem_mark.column) == (1, 0)
 
 
 def test_surrogate_pairs_are_reported_once() -> None:
@@ -144,8 +166,8 @@ def test_nodes(text: str) -> None:
     same_tree(compose(text), yaml.compose(text))
 
 
-def test_what_pyyaml_writes_loads() -> None:
-    """PyYAML wraps long strings and writes line breaks as blank lines."""
+def test_what_other_libraries_write_loads() -> None:
+    """Both wrap long strings; PyYAML writes line breaks as blank lines."""
     rng = random.Random(96)
     words = [
         "word",
@@ -171,6 +193,11 @@ def test_what_pyyaml_writes_loads() -> None:
             data, default_style=style, default_flow_style=flow, width=rng.choice([20, 80])
         )
         assert load(written) == data, written
+        out = io.StringIO()
+        ruamel = ruamel_yaml.YAML()
+        ruamel.default_style, ruamel.width = style, rng.choice([20, 80])
+        ruamel.dump(data, out)
+        assert load(out.getvalue()) == data, out.getvalue()
 
 
 def test_dumps_write_one_line_or_a_block_scalar() -> None:
@@ -216,7 +243,8 @@ e: last
 
 @pytest.mark.parametrize("text", [text for text, _ in READ] + [DOCUMENT, "one\n  two # c\n"])
 def test_unchanged_is_identical(text: str) -> None:
-    assert edit(text) == text
+    for unchanged in (text, text.replace("\n", "\r\n")):
+        assert edit(unchanged) == unchanged
 
 
 def test_another_entry_changed() -> None:
@@ -234,7 +262,31 @@ def test_changed_value_keeps_its_comment() -> None:
     )
 
 
-def test_comments_are_not_read_inside_quotes() -> None:
+@pytest.mark.parametrize(
+    "value", ['"x # y\n  z"', "'x\n  # y\n  z'", "'x\n  # y'", "[x, 'y # z\n  # w\n  v']"]
+)
+def test_a_hash_inside_quotes_is_no_comment(value: str) -> None:
+    text = f"a: one\nb: {value}\nc: two\n"
+    assert edit(text, lambda d: d.update(b="new")) == "a: one\nb: new\nc: two\n"
+    assert edit(text, lambda d: d.update(c="new")) == text.replace("two", "new")
+
+
+def test_a_changed_item_beside_it() -> None:
+    text = "- a: x\n   y\n  b: z\n- [p\n  q, r]\n"
+    assert edit(text, lambda d: d[0].update(b="new")) == text.replace("z", "new")
+    assert edit(text, lambda d: d[0].update(a="new")) == text.replace("x\n   y", "new")
+    assert edit(text, lambda d: d[1].__setitem__(1, "new")) == text.replace(
+        "[p\n  q, r]", "[p q, new]"
+    )
+
+
+def test_settings_that_rewrite_it() -> None:
+    text = "k:\n  a: 'one\n    two'\n  b: [x\n    y, z]\n"
+    assert edit(text, indent=4, preserve_quotes=True) == ("k:\n    a: 'one two'\n    b: [x y, z]\n")
+    assert edit(text, width=200) == text
+
+
+def test_deleting_it() -> None:
     data = yays.YAML().load(DOCUMENT)
     del data["b"]
     out = io.StringIO()
