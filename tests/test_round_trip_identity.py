@@ -11,11 +11,12 @@ import pathlib
 import random
 import re
 import warnings
+from collections.abc import Callable
 
 import pytest
 
 import yays
-from helpers import dump, load
+from helpers import dump, load, plain, typed
 from test_compose import MARKS
 from test_round_trip_mode import UNCHANGED
 from test_roundtrip import OPTIONS, random_data
@@ -310,6 +311,207 @@ class TestEdits:
         assert roundtrip("# c\nold   # c\n") == "# c\nold   # c\n"
 
 
+def put(*path_and_value: object) -> Callable[[object], None]:
+    """An edit that sets the value at a path."""
+    *path, last, value = path_and_value
+
+    def edit(data: object) -> None:
+        for key in path:
+            data = data[key]
+        data[last] = value
+
+    return edit
+
+
+def cut(key: object) -> Callable[[object], None]:
+    """An edit that deletes a root entry."""
+
+    def edit(data: object) -> None:
+        del data[key]
+
+    return edit
+
+
+def edited(text: str, edit: Callable[[object], object], **settings: object) -> str:
+    """``text`` after ``edit``; what is written loads as the edited data."""
+    y = yays.YAML()
+    layout = settings.pop("indent", None)
+    if layout is not None:
+        y.indent(**layout)
+    for name, value in settings.items():
+        setattr(y, name, value)
+    data = y.load(text)
+    edit(data)
+    out = text_of(y, data)
+    assert typed(load(out)) == typed(plain(data)), out
+    return out
+
+
+TWO = "x\ny"
+
+
+class TestAfterABlockScalar:
+    """SPEC §12.4 rule 2: comments must not become content. A comment or blank line
+    is not read as part of the block scalar it is written after (API.md,
+    "Dumping")."""
+
+    @pytest.mark.parametrize(
+        ("text", "edit", "expected"),
+        [
+            # A blank line longer than the scalar's indentation loses its spaces.
+            ("a: 1\n   \nb: 2\n", put("a", TWO), "a: |-\n  x\n  y\n\nb: 2\n"),
+            ("a: 1\n  \nb: 2\n", put("a", TWO), "a: |-\n  x\n  y\n  \nb: 2\n"),
+            ("a: 1\n     \n", put("a", TWO), "a: |-\n  x\n  y\n\n"),
+            ("- 1\n   \n- 2\n", put(0, TWO), "- |-\n  x\n  y\n\n- 2\n"),
+            ("a: |\n  t\nb: 1\n    \nc: 2\n", cut("b"), "a: |\n  t\n\nc: 2\n"),
+            # A comment goes left of the scalar's lines: before an entry, at a
+            # collection's end and at the document's end.
+            ("a: 1\n  # deep\nb: 2\n", put("a", TWO), "a: |-\n  x\n  y\n # deep\nb: 2\n"),
+            ("a: 1\n  # deep\n", put("a", TWO), "a: |-\n  x\n  y\n # deep\n"),
+            (
+                "a:\n  b: 1\n    # deep\nc: 2\n",
+                put("a", "b", TWO),
+                "a:\n  b: |-\n    x\n    y\n   # deep\nc: 2\n",
+            ),
+            (
+                "a:\n  b: 1\n\n    # deep\nc: 2\n",
+                put("a", "b", TWO),
+                "a:\n  b: |-\n    x\n    y\n\n   # deep\nc: 2\n",
+            ),
+            (
+                "- b: 1\n    # deep\n- 2\n",
+                put(0, "b", TWO),
+                "- b: |-\n    x\n    y\n   # deep\n- 2\n",
+            ),
+            (
+                "- - 1\n    # deep\n- 2\n",
+                put(0, 0, TWO),
+                "- - |-\n    x\n    y\n   # deep\n- 2\n",
+            ),
+            # No blank lines after a keep scalar, wherever they come from.
+            ("a: 1\n\n  # deep\n", put("a", "x\n\n"), "a: |+\n  x\n\n # deep\n"),
+            (
+                "a:\n  b: 1\n    \n    # deep\n\nc: 2\n",
+                put("a", "b", "x\n\n"),
+                "a:\n  b: |+\n    x\n\n   # deep\n\nc: 2\n",
+            ),
+            # A line of more spaces than the scalar's indentation is its text.
+            ("a: |\n  x\n    \nb: 1\n\nc: 2\n", put("b", 2), "a: |\n  x\n    \nb: 2\n\nc: 2\n"),
+            ("b: 1\na: |-\n  x\n    \n\n", put("c", 2), "b: 1\na: |-\n  x\n    \nc: 2\n\n"),
+            ("a: |\n  x\n    \nb: 1\n", cut("b"), "a: |\n  x\n    \n"),
+            # The scalar's indentation is not that of its first line where it is
+            # empty or has an indentation indicator.
+            ("a: |\nb: 1\n    # deep\nc: 2\n", cut("b"), "a: |\n# deep\nc: 2\n"),
+            ("- |\n- 1\n    # deep\n- 2\n", cut(1), "- |\n# deep\n- 2\n"),
+            (
+                "a: |1\n   x\nb: 1\n    # deep\nc: 2\n",
+                cut("b"),
+                "a: |1\n   x\n# deep\nc: 2\n",
+            ),
+            (
+                "-            1\n           # deep\n- 2\n",
+                put(0, " x\ny"),
+                "-            |9-\n          x\n         y\n        # deep\n- 2\n",
+            ),
+        ],
+    )
+    def test_comments_and_blank_lines_stay_outside(self, text, edit, expected):
+        assert edited(text, edit) == expected
+
+    @pytest.mark.parametrize(
+        ("text", "settings", "expected"),
+        [
+            ('"x y"\n   \n   # c\n', {"default_style": "|"}, "|-\n  x y\n\n # c\n"),
+            (
+                "[x]\n   # c\n",
+                {"default_style": "|", "default_flow_style": False},
+                "- |-\n  x\n # c\n",
+            ),
+        ],
+    )
+    def test_root_that_a_setting_rewrites(self, text, settings, expected):
+        assert edited(text, lambda data: None, **settings) == expected
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "a: |\n  x\n\t# c\nb: 1\nz: 1\n",
+            "a: |\n    \n  \nb: 1\nz: 1\n",
+            "o:\n  a: |2\n      x\n   # c\nz: 1\n",
+        ],
+    )
+    def test_lines_still_after_the_scalar_they_followed_are_as_read(self, text):
+        # API.md, "Line for line".
+        assert edited(text, put("z", 2)) == text.replace("z: 1", "z: 2")
+
+    @pytest.mark.parametrize(
+        ("text", "edit", "expected"),
+        [
+            ("a: |  # c\n  x", put("b", 1), "a: |- # c\n  x\nb: 1\n"),
+            ("a: >+\n  x", put("b", 1), "a: >-\n  x\nb: 1\n"),
+            ("a: |+\n  x\n  ", put("b", 1), "a: |\n  x\nb: 1\n"),
+            ("o:   # o\n    a: |\n      x", put("b", 1), "o:   # o\n    a: |-\n      x\nb: 1\n"),
+            ("- 1\n- |\n  x", lambda data: data.reverse(), "- |-\n  x\n- 1\n"),
+            # Still the last line, or stripped: as read.
+            ("b: 1\na: |\n  x", put("b", 2), "b: 2\na: |\n  x"),
+            ("a: |-\n  x", put("b", 1), "a: |-\n  x\nb: 1\n"),
+        ],
+    )
+    def test_scalar_at_the_end_without_a_line_break(self, text, edit, expected):
+        # With a line after it, its last line would end in a break that the value
+        # does not have (SPEC §9.4 rule 5, §12.4 rule 1).
+        assert edited(text, edit) == expected
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("a: |\n  x\n...\n\n   \n  # deep\n", "a: |\n  x\n\n\n # deep\n"),
+            ("|\n  x\n...\n  # deep\n", "|\n  x\n # deep\n"),
+            ("|+\n  x\n...\n\n# c\n", "|+\n  x\n# c\n"),
+            # Nothing fits left of content in the first column: the settings write it.
+            ("|\nx\n...\n# c\n", "|\n  x\n# c\n"),
+            ("|+\n...\n \n# c\n", "''\n \n# c\n"),
+            ("|\nx\n...\n", "|\nx\n"),
+        ],
+    )
+    def test_marker_that_a_setting_removes(self, text, expected):
+        # API.md, "Settings that win": the explicit_end row.
+        assert edited(text, lambda data: None, explicit_end=False) == expected
+
+    def test_marker_after_a_scalar_without_a_line_break(self):
+        assert edited("|\n  x", lambda data: None, explicit_end=True) == "|-\n  x\n...\n"
+        assert edited("a: |\n  x", lambda data: None, explicit_end=True) == "a: |-\n  x\n...\n"
+
+
+class TestAfterTheEndMarker:
+    """SPEC §6.1: only comments and blank lines may follow `...`, and those that did
+    stay there (API.md, "Line for line")."""
+
+    @pytest.mark.parametrize(
+        ("text", "edit", "expected"),
+        [
+            ("a:\n- 1\n...\n# z\n", put("b", 2), "a:\n- 1\nb: 2\n...\n# z\n"),
+            (
+                "a:\n- 1\n\n# t\n...\n\n# z\n",
+                put("b", 2),
+                "a:\n- 1\n\n# t\nb: 2\n...\n\n# z\n",
+            ),
+            (
+                "a:\n- 1\n# t\n...\n# z\n",
+                lambda data: data["a"].append(2),
+                "a:\n- 1\n- 2\n# t\n...\n# z\n",
+            ),
+            (
+                "a:\n  b: 1\n...\n  # z\n",
+                put("a", "c", 2),
+                "a:\n  b: 1\n  c: 2\n...\n  # z\n",
+            ),
+        ],
+    )
+    def test_comments_after_the_marker_stay_after_it(self, text, edit, expected):
+        assert edited(text, edit) == expected
+
+
 class TestSettingsThatWin:
     """API.md, "Settings that win"."""
 
@@ -534,6 +736,18 @@ class TestSettingsThatWin:
         with caplog.at_level(logging.INFO, logger="yays"):
             assert text_of(y, y.load(text)) == expected
         assert reformatted(caplog) == [[name]]
+
+    @pytest.mark.parametrize(
+        ("text", "indent", "expected"),
+        [
+            ("# h\n  a: 1\n# t\n...\n# z\n", {"mapping": 2}, "# h\na: 1\n# t\n...\n# z\n"),
+            ("# h\n    - 1\n# t\n", {"sequence": 2, "offset": 0}, "# h\n- 1\n# t\n"),
+            ("  a:\n  - 1\n # r\n  # n\n", {"mapping": 2}, "a:\n- 1\n # r\n  # n\n"),
+        ],
+    )
+    def test_indented_root_keeps_one_copy_of_its_comments(self, text, indent, expected):
+        # API.md, "Settings that win": the indent row; "Line for line": head and tail.
+        assert edited(text, lambda data: None, indent=indent) == expected
 
     def test_scalar_string_types_keep_their_style(self, caplog):
         # API.md, "Settings that win": the default_style row.
