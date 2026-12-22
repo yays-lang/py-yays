@@ -647,7 +647,7 @@ class _YaysEmitter:
     ) -> None:
         """A collection's end comment lines: as read when written back (the root's
         are in the document's tail), otherwise by the settings."""
-        if fmt is None or (root and raw_ok):
+        if fmt is None or root:
             return
         if raw_ok and fmt.end_lines and not fmt.start_dirty:
             for ln in sorted(fmt.end_lines):
@@ -701,7 +701,7 @@ class _YaysEmitter:
             raw_ok = False
             tokens = keep_text
         pad = " " * col
-        if fmt is not None and (fmt.start_dirty or not raw_ok):
+        if fmt is not None and (fmt.start_dirty or not (raw_ok or root)):
             self.comment_lines(fmt.start, col, out)
         previous: int | None = None
         for index, (key, item) in enumerate(value.items()):
@@ -782,7 +782,7 @@ class _YaysEmitter:
         else:
             raw_ok = False
             tokens = keep_text
-        if fmt is not None and (fmt.start_dirty or not raw_ok):
+        if fmt is not None and (fmt.start_dirty or not (raw_ok or root)):
             self.comment_lines(fmt.start, dash, out)
         previous: int | None = None
         for index, item in enumerate(value):
