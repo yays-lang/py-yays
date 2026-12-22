@@ -18,7 +18,7 @@ from .comments import (
     Span,
     snapshot,
 )
-from .constructor import construct
+from .constructor import Scalar, construct
 from .parser import Parser
 from .reader import Source, read
 from .reporting import Reporter
@@ -28,7 +28,7 @@ from .scalarstring import (
     LiteralScalarString,
     SingleQuotedScalarString,
 )
-from .schema import WHITE, is_marker, loads_as_null
+from .schema import WHITE, core_type, in_key_order, is_marker, plain_value
 from .tree import MappingNode, Node, ScalarNode, SequenceNode
 
 __all__ = ["load"]
@@ -161,12 +161,10 @@ class _Builder:
         last[id(node)] = (end, tail)
         return end, tail
 
-    def scalar(self, node: ScalarNode, is_key: bool) -> str | None:
+    def scalar(self, node: ScalarNode) -> Scalar:
         self.mark_end(node)
-        if node.style == "":
-            return None
-        if node.style == "plain" and not is_key and loads_as_null(node.value):
-            return None
+        if node.style in ("plain", ""):
+            return plain_value(node.value)
         if node.style == "|":
             return LiteralScalarString(node.value)
         if node.style == ">":
@@ -191,7 +189,7 @@ class _Builder:
 
     def value(self, node: Node, depth: int, parent: int | None) -> object:
         if isinstance(node, ScalarNode):
-            return self.scalar(node, False)
+            return self.scalar(node)
         if isinstance(node, SequenceNode):
             seq = CommentedSeq()
             fmt = seq.yays_format
@@ -228,7 +226,7 @@ class _Builder:
         else:
             self.collections[id(node)] = (node, mapping.yays_format, node.column, parent)
         for key_node, value_node in node.pairs:
-            key = self.scalar(key_node, True)
+            key = self.scalar(key_node)
             child = self.value(value_node, depth + 1, id(node))
             dict.__setitem__(mapping, key, child)
             entry = mapping.yays_entries[key] = Entry(
@@ -479,8 +477,10 @@ def _is_flow(node: Node) -> bool:
 def _in_order(node: Node) -> bool:
     """Whether every mapping in a collection has its keys in order."""
     if isinstance(node, MappingNode):
-        keys = [key.value for key, _ in node.pairs]
-        return keys == sorted(keys) and all(_in_order(value) for _, value in node.pairs)
+        keys = [
+            plain_value(key.value) if key.style == "plain" else key.value for key, _ in node.pairs
+        ]
+        return keys == in_key_order(keys) and all(_in_order(value) for _, value in node.pairs)
     if isinstance(node, SequenceNode):
         return all(_in_order(item) for item in node.items)
     return True
@@ -490,6 +490,6 @@ def _null(node: Node) -> str | None:
     if isinstance(node, ScalarNode):
         if node.style == "":
             return ""
-        if node.style == "plain" and loads_as_null(node.value):
+        if node.style == "plain" and core_type(node.value) == "null":
             return node.value
     return None

@@ -114,9 +114,6 @@ class YAML:
         self.allow_duplicate_keys: bool = False
         self.version: object = None
         self.mode = "yays"
-        # Round-trip mode quotes typed-looking strings it writes (the owner,
-        # 2026-11-23; SPEC §12.5 rule 4 allows it for a write-back).
-        self.quote_typed_strings = rt
         self.allow_surrogate_pairs = True
         self.sort_keys = False
         self.representer = _Hooks()
@@ -177,6 +174,10 @@ class YAML:
         if self.version is not None:
             raise ValueError("version must be None: YAYS has no %YAML directive (SPEC §6.3)")
 
+    def _typed(self) -> bool:
+        """Whether scalars get their types: not with ``typ="base"``, as BaseLoader."""
+        return self.typ != ["base"]
+
     def load(self, stream: object) -> Any:
         """Load one YAYS document, as :func:`yays.safe_load`."""
         self._check_load()
@@ -189,10 +190,14 @@ class YAML:
                 allow_surrogate_pairs=bool(self.allow_surrogate_pairs),
                 preserve_quotes=bool(self.preserve_quotes),
             )
-            if data is None or isinstance(data, str):
+            if not isinstance(data, (CommentedMap, CommentedSeq)):
                 self._scalar_root = (data, document)
             return data
-        return core.load(stream, allow_surrogate_pairs=bool(self.allow_surrogate_pairs))
+        return core.load(
+            stream,
+            allow_surrogate_pairs=bool(self.allow_surrogate_pairs),
+            typed=self._typed(),
+        )
 
     def load_all(self, stream: object) -> Iterator[Any]:
         """Yield the one document of a YAYS stream."""
@@ -202,7 +207,11 @@ class YAML:
         self._check_load()
         if isinstance(stream, pathlib.Path):
             stream = stream.read_bytes()
-        return core.compose(stream, allow_surrogate_pairs=bool(self.allow_surrogate_pairs))
+        return core.compose(
+            stream,
+            allow_surrogate_pairs=bool(self.allow_surrogate_pairs),
+            typed=self._typed(),
+        )
 
     def compose_all(self, stream: object) -> Iterator[Node]:
         yield self.compose(stream)
@@ -240,7 +249,6 @@ class YAML:
             explicit_end=self.explicit_end,
             sort_keys=bool(self.sort_keys),
             mode=self.mode,
-            quote_typed_strings=bool(self.quote_typed_strings),
             # json mode lays out by indent alone, as json.dumps does (API.md).
             indent=mapping if mapping is not None else fallback,
             layout=layout,

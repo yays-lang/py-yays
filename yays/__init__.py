@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 """py-yays: load and dump YAYS ("YAYS: A YAML Subset") with PyYAML's API.
 
-Every scalar loads as a string, except null, which loads as ``None``. Numbers
-and booleans are dumped as strings. Each such change of type is a *cast*,
-reported with one :class:`CastWarning` per call and a log record per cast on
-the ``yays`` logger. See USAGE.md and API.md.
+Plain scalars have the types of YAML 1.2's core schema: ``int``, ``float``,
+``bool``, ``None``, else ``str``. YAML 1.1 forms such as ``yes`` are strings, and are
+logged on the ``yays`` logger. See USAGE.md and API.md.
 """
 
 from __future__ import annotations
@@ -122,7 +121,7 @@ __all__ = [
 def safe_load(stream: object, *, allow_surrogate_pairs: bool = True) -> Any:
     """Load one YAYS document from a ``str``, ``bytes`` or file object.
 
-    Returns nested ``dict``, ``list``, ``str`` and ``None`` values. Raises a
+    Returns nested ``dict`` and ``list`` values with typed scalars. Raises a
     :class:`YAMLError` subclass if the input is not a YAYS document.
     """
     return core.load(stream, allow_surrogate_pairs=allow_surrogate_pairs)
@@ -130,7 +129,7 @@ def safe_load(stream: object, *, allow_surrogate_pairs: bool = True) -> Any:
 
 def load(stream: object, Loader: type[BaseLoader], *, allow_surrogate_pairs: bool = True) -> Any:  # noqa: N803
     """As :func:`safe_load`. ``Loader`` is required, as in PyYAML 6; every
-    Loader class loads YAYS the same way."""
+    Loader class loads YAYS the same way, but ``BaseLoader`` loads strings."""
     loader = Loader(stream, allow_surrogate_pairs=allow_surrogate_pairs)
     try:
         return loader.get_single_data()
@@ -267,7 +266,7 @@ def safe_dump(data: object, stream: IO[str] | IO[bytes] | None = None, **kwds: A
 
 
 def add_implicit_resolver(*args: object, **kwds: object) -> None:
-    """Not supported: YAYS loads every scalar as a string (SPEC §11.1)."""
+    """Not supported: the types of plain scalars are fixed (SPEC §11.2)."""
     refuse("add_implicit_resolver")
 
 

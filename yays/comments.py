@@ -25,12 +25,13 @@ def snapshot(value: object, memo: dict[int, object] | None = None) -> object:
     if isinstance(value, dict):
         result: object = (
             kind,
-            tuple((type(k), k, snapshot(v, memo)) for k, v in value.items()),
+            tuple((snapshot(k), snapshot(v, memo)) for k, v in value.items()),
         )
     elif isinstance(value, (list, tuple)):
         result = (kind, tuple(snapshot(v, memo) for v in value))
     else:
-        result = (kind, value)
+        # A float by its text, which tells -0.0 from 0.0 and finds NaN equal.
+        result = (kind, repr(value) if kind is float else value)
     if memo is not None and isinstance(value, (dict, list, tuple)):
         memo[id(value)] = result
     return result
@@ -261,7 +262,11 @@ class CommentedMap(_Commented, dict):  # type: ignore[type-arg]
 
     def insert(self, pos: int, key: Any, value: Any, comment: str | None = None) -> None:
         """Insert ``key`` at position ``pos``, as ruamel.yaml's ``insert``."""
-        items = [(k, v) for k, v in self.items() if k != key]
+        for k in self:
+            if k == key and snapshot(k) != snapshot(key):  # 1 and True are equal
+                self.yays_entries.pop(k, None)  # its text and comments were the old key's
+                break
+        items = [(k, v) for k, v in self.items() if k is not key and k != key]
         items.insert(pos, (key, value))
         dict.clear(self)
         for k, v in items:

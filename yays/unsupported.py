@@ -9,7 +9,7 @@ from typing import NoReturn
 
 __all__ = ["refuse"]
 
-_NO_TAGS = "YAYS has no tags, and constructors would bring back typed scalars (SPEC §3.1, §11.1)"
+_NO_TAGS = "YAYS has no tags, and its scalar types are fixed (SPEC §3.1, §11.2)"
 _ACCEPTED = (
     "the dumper writes only str, int, float, bool, None, dict, list and tuple; "
     "convert other values first (SPEC §12.1)"
@@ -21,7 +21,7 @@ _NO_EVENTS = (
 )
 
 _REASONS = {
-    "add_implicit_resolver": "YAYS loads every scalar except null as a string (SPEC §11.1)",
+    "add_implicit_resolver": "the types of YAYS's plain scalars are fixed (SPEC §11.2)",
     "add_path_resolver": "YAYS has no tags to resolve (SPEC §3.1)",
     "add_constructor": _NO_TAGS,
     "add_multi_constructor": _NO_TAGS,

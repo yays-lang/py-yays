@@ -2,7 +2,8 @@
 """PyYAML-compatible Loader classes.
 
 Every class loads YAYS the same way: PyYAML's loaders differ in which tags
-they construct, and YAYS documents have no tags (DESIGN.md).
+they construct, and YAYS documents have no tags (DESIGN.md). Only BaseLoader
+differs: it loads every scalar as a string.
 """
 
 from __future__ import annotations
@@ -26,7 +27,9 @@ __all__ = [
 
 
 class BaseLoader:
-    """Loads one YAYS document from ``stream``."""
+    """Loads one YAYS document from ``stream``, with every scalar as its text."""
+
+    _typed = False
 
     def __init__(self, stream: object, *, allow_surrogate_pairs: bool = True) -> None:
         self.stream = stream
@@ -44,7 +47,9 @@ class BaseLoader:
 
     def get_data(self) -> object:
         self._take()
-        return core.load(self.stream, allow_surrogate_pairs=self.allow_surrogate_pairs)
+        return core.load(
+            self.stream, allow_surrogate_pairs=self.allow_surrogate_pairs, typed=self._typed
+        )
 
     def get_single_data(self) -> object:
         return self.get_data()
@@ -55,7 +60,9 @@ class BaseLoader:
 
     def get_node(self) -> Node:
         self._take()
-        return core.compose(self.stream, allow_surrogate_pairs=self.allow_surrogate_pairs)
+        return core.compose(
+            self.stream, allow_surrogate_pairs=self.allow_surrogate_pairs, typed=self._typed
+        )
 
     def get_single_node(self) -> Node:
         return self.get_node()
@@ -83,18 +90,20 @@ class BaseLoader:
 
 
 class SafeLoader(BaseLoader):
+    """Loads one YAYS document from ``stream``."""
+
+    _typed = True
+
+
+class FullLoader(SafeLoader):
     pass
 
 
-class FullLoader(BaseLoader):
+class Loader(SafeLoader):
     pass
 
 
-class Loader(BaseLoader):
-    pass
-
-
-class UnsafeLoader(BaseLoader):
+class UnsafeLoader(SafeLoader):
     pass
 
 

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Cast and surrogate-pair reports: one warning per call, one log record each.
+"""Reports of casts, surrogate pairs and YAML 1.1 differences: a log record each,
+and for the first two one warning per call.
 
 SPEC §11.3, §11.5 and §12.3. A :class:`Reporter` belongs to a single load or
 dump call, so "once per call" holds when calls run concurrently or nest.
@@ -18,11 +19,12 @@ __all__ = [
     "Reporter",
     "SurrogatePair",
     "SurrogatePairWarning",
+    "Yaml11Difference",
     "format_path",
     "logger",
 ]
 
-#: The package logger. Every cast and surrogate pair is logged here at INFO.
+#: The package logger. Every report is logged here at INFO.
 logger = logging.getLogger("yays")
 
 # Frames in this package are skipped, so warnings point at the caller's line.
@@ -30,7 +32,7 @@ _PACKAGE_PREFIX = os.path.dirname(os.path.abspath(__file__)) + os.sep
 
 
 class CastWarning(UserWarning):
-    """A value or key changed type between YAML 1.2 and YAYS (SPEC §11.3, §12.3)."""
+    """A mapping key was written as a string in json mode (SPEC §12.3)."""
 
 
 class SurrogatePairWarning(UserWarning):
@@ -39,20 +41,27 @@ class SurrogatePairWarning(UserWarning):
 
 @dataclass(frozen=True, slots=True)
 class Cast:
-    """The details of one cast, available as ``record.cast`` on its log record."""
+    """A key cast to a string, available as ``record.cast`` on its log record."""
 
-    #: ``"load"`` or ``"dump"``.
-    direction: str
-    #: Whether a key (rather than a value) was cast.
-    is_key: bool
-    #: The scalar text (load) or the original Python value (dump).
-    value: object
-    #: ``"bool"``, ``"int"``, ``"float"`` or ``"null"`` (load), or the Python type (dump).
-    type: object
-    #: ``(line, column)``, 1-based, columns in code points (load only).
-    position: tuple[int, int] | None = None
-    #: Keys and indexes from the root; for a key, the path of its mapping (dump only).
-    path: tuple[object, ...] | None = None
+    #: Keys and indexes from the root to the key's mapping.
+    path: tuple[object, ...]
+    #: The original key and its type.
+    key: object
+    type: type
+
+
+@dataclass(frozen=True, slots=True)
+class Yaml11Difference:
+    """A plain scalar that YAML 1.1 reads differently, available as
+    ``record.yaml11``."""
+
+    #: ``(line, column)``, 1-based, columns in code points.
+    position: tuple[int, int]
+    #: The scalar as written.
+    text: str
+    #: Its type in YAML 1.1, and the type it loaded as (``"str"``, ``"int"``, ...).
+    yaml11_type: str
+    type: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,22 +83,6 @@ def format_path(path: tuple[object, ...]) -> str:
     return "".join(f"[{part!r}]" for part in path)
 
 
-def _describe_cast(cast: Cast) -> str:
-    if cast.direction == "load":
-        line, column = cast.position or (0, 0)
-        what = "key" if cast.is_key else "value"
-        return (
-            f"the plain {what} {cast.value!r} at line {line}, column {column} "
-            f"loads as a string; YAML 1.2 would read it as {cast.type}"
-        )
-    type_name = getattr(cast.type, "__name__", str(cast.type))
-    if cast.is_key:
-        where = f"of the mapping at {format_path(cast.path or ())}"
-        return f"the {type_name} key {cast.value!r} {where} is written as a string"
-    where = format_path(cast.path or ())
-    return f"the {type_name} value {cast.value!r} at {where} is written as a string"
-
-
 class Reporter:
     """Collects the reports of one call."""
 
@@ -98,7 +91,10 @@ class Reporter:
         self._pair_warned = False
 
     def cast(self, cast: Cast) -> None:
-        message = _describe_cast(cast)
+        message = (
+            f"the {cast.type.__name__} key {cast.key!r} of the mapping at "
+            f"{format_path(cast.path)} is written as a string"
+        )
         logger.info("cast: %s", message, extra={"cast": cast})
         if not self._cast_warned:
             self._cast_warned = True
@@ -109,6 +105,22 @@ class Reporter:
                 ),
                 skip_file_prefixes=(_PACKAGE_PREFIX,),
             )
+
+    def yaml11(self, found: Yaml11Difference) -> None:
+        line, column = found.position
+        if found.yaml11_type == found.type:
+            other = "with another value"
+        else:
+            other = f"as {found.yaml11_type}"
+        logger.info(
+            "YAML 1.1: %r at line %d, column %d loads as %s; YAML 1.1 reads it %s",
+            found.text,
+            line,
+            column,
+            found.type,
+            other,
+            extra={"yaml11": found},
+        )
 
     def surrogate_pair(self, pair: SurrogatePair) -> None:
         line, column = pair.position
