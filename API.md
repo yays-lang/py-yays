@@ -481,6 +481,11 @@ while its text is unchanged; each null's spelling (`null`, `~`, `Null`, `NULL`
 or empty); and with `preserve_quotes` each quoted scalar's and quoted key's
 quotes.
 
+A plain or quoted scalar on several lines (SPEC §9.6) loads as its folded text, a
+`str` like any other. Its lines are kept while its entry is written back as read
+("Line for line"); when a setting re-indents or rewrites the entry, or its value
+changes, it is written on one line or as a block scalar.
+
 **Line for line.** An entry (a key and its value, or a sequence item) that the
 program has not changed, and that is still where it was read, is written
 exactly as it was read: its lines and the comment and blank lines before it,

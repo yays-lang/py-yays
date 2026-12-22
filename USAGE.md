@@ -68,7 +68,7 @@ anchors are not permitted (SPEC §3.1)
 
 Also rejected: tags (`!!int 3`), aliases and merge keys (`<<: *base`), multiple
 documents, an empty or comment-only document, duplicate keys, `? ` keys, and
-multi-line plain or quoted strings (use a block scalar, `|` or `>`, instead).
+keys on several lines.
 Catch `yaml.YAMLError` to handle all of them.
 
 ## Casts
@@ -214,9 +214,9 @@ The differences in one place:
 | Encodings | UTF-8, UTF-16, UTF-32 | UTF-8 only |
 | Dumping `bytes`, `set`, `date`, `datetime` | `!!binary`, `!!set`, timestamps | `RepresenterError` |
 | Dumping the same list or dict twice | anchor and alias (`&id001`) | written twice |
-| Long strings on dump | folded across lines at `width` | kept on one line |
+| Long strings on dump | folded across lines at `width` | kept on one line; folded ones are read |
 | Key order on dump | sorted (`sort_keys=True`) | input order (`sort_keys=False`) |
-| Multi-line strings on dump | double-quoted with `\n` | literal block scalar (`\|`) |
+| Strings with line breaks on dump | single-quoted over several lines, each line break a blank line; double-quoted with `\n` if a character needs an escape | literal block scalar (`\|`) |
 | A root scalar on dump | followed by `...` | no document end marker |
 | `add_constructor`, `add_representer`, `YAMLObject` | supported | not supported (API.md) |
 
@@ -266,8 +266,8 @@ The differences in one place:
 | An unchanged document in round-trip mode | indentation, quotes and escapes normalized; a byte order mark dropped | written back line for line, CR LF and a byte order mark included; settings the program sets change only what they govern (API.md, "Round-trip mode") |
 | Non-ASCII text on dump | written as is | written as is in round-trip mode; escaped with `typ="safe"` and the others unless `allow_unicode` |
 | Null on dump | an empty value in round-trip mode, `null` otherwise | `null`; in round-trip mode the spelling it was loaded with, if any |
-| Multi-line strings on dump | double-quoted with `\n` | literal block scalar (`\|`) |
-| Long strings on dump | folded across lines at `width` | kept on one line |
+| Strings with line breaks on dump | double-quoted with `\n` | literal block scalar (`\|`) |
+| Long strings on dump | folded across lines at `width` | kept on one line; folded ones are read |
 | `indent()` with `sequence - offset < 2` | invalid YAML for a mapping in an item | the item starts two columns after its `-` |
 | A comment line before the next outer key | kept with the nested collection | kept by its column (API.md, "Round-trip mode") |
 | `ca`, `lc`, anchors and tags on the commented types | provided | not provided |
