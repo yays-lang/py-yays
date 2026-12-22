@@ -6,8 +6,9 @@ end-of-line comments. Its specification is in the `yays-spec` repository.
 
 ## Status
 
-In development: Phase 1 (the core loader and dumper) is on `develop`. There is no
-release yet, so no versions are supported. Python 3.12 or later is required.
+In development. The loader and dumper with PyYAML's functions, `compose`, and
+ruamel.yaml's `YAML` class with comments kept in round trips are on `develop`. There is
+no release yet, so no versions are supported. Python 3.12 or later is required.
 
 ## Differences from PyYAML
 
@@ -30,7 +31,7 @@ lists every difference.
 | [DESIGN.md](DESIGN.md) | Goals, decisions and their reasons, implementation-defined behavior. |
 | [RELEASING.md](RELEASING.md) | For maintainers: where branches live, making a release, the CI and release workflows. |
 
-All of them describe planned behavior until the first release.
+They describe the code on `develop`, which may still change until the first release.
 
 ## Development
 

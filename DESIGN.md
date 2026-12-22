@@ -4,7 +4,7 @@ Why py-yays behaves the way it does, and the implementation-defined behavior the
 specification requires implementations to document. The specification
 (`SPEC.md` in the `yays-spec` repository) is normative.
 
-**Status: in development.** Phase 1 is implemented on `develop`. Decisions are
+**Status: in development.** There is no release yet. Decisions are
 recorded here as they are made. Open ones are tracked in
 `yays-project/py-yays/TODO.md`. The other documents are listed in the
 [README](README.md#documentation).
@@ -255,26 +255,25 @@ Constructors work through tags, which YAYS does not have, and a representer for
 another type would let the dumper write something other than the accepted types
 (see "Only JSON-shaped types are dumped"); callers convert such values before
 dumping. They raise `NotImplementedError`, like `add_implicit_resolver`, and so
-will the same methods on the Loader and Dumper classes: `add_constructor`,
+do the same methods on the Loader and Dumper classes: `add_constructor`,
 `add_multi_constructor`, `add_implicit_resolver` and `add_path_resolver` on the
 Loaders, and `add_representer`, `add_multi_representer`,
 `add_implicit_resolver` and `add_path_resolver` on the Dumpers.
 
-Of PyYAML's low-level API only `compose` (and `compose_all`) will be offered, in
-Phase 2, built from the node tree the parser already builds. `scan`, `parse`,
-`emit` and `serialize` are not: the parser produces no tokens or events (see "A
-dedicated parser"), and emulating them would mean a second parser design. They
-will raise `NotImplementedError` with a message, like the extension hooks,
-rather than be missing. Decided 2026-11-22.
+Of PyYAML's low-level API only `compose` (and `compose_all`) is offered, built from
+the node tree the parser builds anyway. `scan`, `parse`, `emit` and `serialize`
+are not: the parser produces no tokens or events (see "A dedicated parser"), and
+emulating them would mean a second parser design. They raise
+`NotImplementedError` with a message, like the extension hooks, rather than be
+missing. Decided 2026-11-22.
 
 The nodes `compose` returns have PyYAML's shape (`yaml.nodes`): `Node`,
 `ScalarNode`, `CollectionNode`, `SequenceNode` and `MappingNode`, with `tag`,
 `value`, `start_mark`, `end_mark`, and `style` or `flow_style`, so code that
 walks PyYAML's nodes keeps working. They are public, in `yays.nodes` and at the
 top level (`yays.ScalarNode`), as in PyYAML. `compose` converts the parser's own
-tree into them; that tree, now in `yays/nodes.py`, moves to an internal module
-of another name, so `yays.nodes` holds only the public classes. The tags of
-these nodes are the types `load` gives, so `42` composes as `tag:yaml.org,2002:int` and
+tree, which is internal (`yays/tree.py`), into them, so `yays.nodes` holds only the
+public classes. The tags of these nodes are the types `load` gives, so `42` composes as `tag:yaml.org,2002:int` and
 `yes` as `tag:yaml.org,2002:str`. Decided 2026-11-22; numbers and booleans have had tags
 of their own since they load with their types (2026-12-22).
 
@@ -381,7 +380,7 @@ The spec leaves these to each implementation and requires them to be documented.
 | Float text | §12.2.1 | The digits of `repr()`, the fewest that convert back to exactly the same binary64 `float`, with `.0` before an exponent that has no point (`1.0e+100`) and `.inf`, `-.inf` and `.nan`. Meets rule 3. |
 | Subclasses of accepted types (`OrderedDict`, `IntEnum`, ...) | §12.1 rule 5 | Refused with `RepresenterError`: only the exact types are accepted, as in PyYAML's `safe_dump`. `YAML().dump` accepts the round-trip types (`CommentedMap`, `CommentedSeq`, the scalar strings) as well (API.md, "Round-trip mode"). |
 | Limits (document size, nesting depth, scalar length, ...) | §13.4 | Collections may be nested at most 127 levels deep, on load and on dump. Dumping an `int` with more digits than `sys.get_int_max_str_digits()` allows (4300 by default) raises `RepresenterError`, and loading one `ConstructorError`, as does a finite number too large for a `float` or a mapping with two keys that are equal in Python (`1` and `true`). Nothing else is limited, beyond available memory. |
-| Line breaks and a byte order mark | §12.4 rule 3 | LF and no byte order mark, except that round-trip mode writes back a document's own CR LF line breaks and leading byte order mark, and gives new lines the line break of the document's first line (LF when it has none); `line_break='\\n'` makes them all LF (API.md, "Round-trip mode"). |
+| Line breaks and a byte order mark | §12.4 rule 3 | LF and no byte order mark, except that round-trip mode writes back a document's own CR LF line breaks and leading byte order mark, and gives new lines the line break of the document's first line (LF when it has none); `line_break='\n'` makes them all LF (API.md, "Round-trip mode"). |
 | Keeping comments | §12.4 rule 8 | Discarded by the PyYAML-style functions and by `YAML()` with a `typ` other than `"rt"`; kept by `YAML()` in round-trip mode (API.md, "Round-trip mode"). |
 | json-mode layout | §12.6 rule 7 | As `json.dumps`: one line with `, ` and `: ` separators when `indent` is `None` (the default), otherwise one entry per line indented by `indent` spaces. |
 | Reports for a document that is then rejected | §11.3 (see IMPLEMENTING.md, "Reporting") | YAML 1.1 differences and pairs are reported as they are found, so some may be reported before the error. |
