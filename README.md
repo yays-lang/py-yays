@@ -11,11 +11,10 @@ release yet, so no versions are supported. Python 3.12 or later is required.
 
 ## Differences from PyYAML
 
-**Every scalar loads as a string, except null.** `port: 8080` loads as
-`{'port': '8080'}`, and `enabled: true` as `{'enabled': 'true'}`. Code that
-expects `int`, `float` or `bool` from a load has to convert values itself. py-yays
-reports every such value with a `CastWarning` and a log record, so none goes
-unnoticed.
+**YAML 1.1 forms are strings.** `8080`, `3.14`, `true` and `null` load as `int`,
+`float`, `bool` and `None`, but `yes`, `no`, `on`, `off` and dates such as `2026-12-22`
+load as strings, as in YAML 1.2. PyYAML gives them other types, so py-yays logs each
+one at `INFO`.
 
 Documents outside the YAYS subset (anchors, tags, multiple documents, ...) are
 rejected, and the dumper accepts fewer types. [USAGE.md](USAGE.md#migrating-from-pyyaml)
@@ -25,7 +24,7 @@ lists every difference.
 
 | Document | Contents |
 |----------|----------|
-| [USAGE.md](USAGE.md) | Guide: loading, dumping, casts, JSON, migrating from PyYAML. |
+| [USAGE.md](USAGE.md) | Guide: loading, dumping, JSON, migrating from PyYAML. |
 | [API.md](API.md) | Reference: public functions, classes, keywords, exceptions, warnings, log records. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Internals, for contributors: pipeline, modules, where each rule is enforced. |
 | [DESIGN.md](DESIGN.md) | Goals, decisions and their reasons, implementation-defined behavior. |

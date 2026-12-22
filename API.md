@@ -23,11 +23,11 @@ change; they are tracked in `yays-project/py-yays/TODO.md`.
 | `add_implicit_resolver`, `add_path_resolver` | Not supported. |
 | `add_constructor`, `add_representer` and their `multi` forms, also as methods of the Loader and Dumper classes | Not supported. |
 | `YAMLObject` | Not supported. |
-| `compose`, `compose_all` and the node classes | Supported, with PyYAML's node shapes; scalars get the `str` or `null` tag. |
+| `compose`, `compose_all` and the node classes | Supported, with PyYAML's node shapes; scalars get the tags of YAYS's types. |
 | `scan`, `parse`, `emit`, `serialize`, `serialize_all` | Not supported; they raise `NotImplementedError`. |
 | `warnings()` | Supported: returns `{}`, as PyYAML's leftover does. |
 | ruamel.yaml's `YAML` | Supported for the common uses: see [ruamel.yaml](#ruamelyaml). |
-| — | New: `CastWarning`, `SurrogatePairWarning`, the `allow_surrogate_pairs`, `mode` and `quote_typed_strings` keywords. |
+| — | New: `CastWarning`, `SurrogatePairWarning`, the `allow_surrogate_pairs` and `mode` keywords. |
 
 ## Loading
 
@@ -40,20 +40,24 @@ Parses one YAYS document and returns it as Python data.
 - **allow_surrogate_pairs**: if `False`, a `\u` surrogate
   pair in a double-quoted scalar is an error instead of a reported character
   (SPEC §11.5).
-- **Returns** `dict` (keys in document order), `list`, `str` or `None`, nested.
-  Every scalar is a `str` except null (`null`, `Null`, `NULL`, `~` or empty, when
-  plain and not a key), which is `None`. Keys are always `str`.
-- **Raises** a `YAMLError` subclass if the input is not a YAYS document. No data
-  is returned in that case.
-- **Warns** `CastWarning` once if any scalar would have been a boolean, integer or
-  float in YAML 1.2, and `SurrogatePairWarning` once if any surrogate pair was
-  combined. Each one is also logged (see [Logging](#logging)).
+- **Returns** `dict` (keys in document order), `list`, `str`, `int`, `float`, `bool` or
+  `None`, nested. Plain scalars, keys included, have the types of SPEC §11.2 (USAGE.md,
+  "Loading"); quoted and block scalars are `str`.
+- **Raises** a `YAMLError` subclass if the input is not a YAYS document, and
+  `ConstructorError` for what Python cannot hold: a finite number too large for a
+  `float` (`1e999`), an `int` with more digits than `sys.get_int_max_str_digits()`, and a
+  mapping with two keys that Python treats as one (`1` and `true`). No data is
+  returned in that case.
+- **Warns** `SurrogatePairWarning` once if any surrogate pair was combined. Each one is
+  logged, and so is each scalar that YAML 1.1 reads differently (see
+  [Logging](#logging)).
 
 ### `load(stream, Loader, *, allow_surrogate_pairs=True)`
 
 As `safe_load`. `Loader` is required, as in PyYAML 6. Every Loader class loads
 YAYS the same way, because a YAYS document has nothing unsafe to
-construct.
+construct, except `BaseLoader`, which loads every scalar as a string, as PyYAML's does
+(see [Loader and Dumper classes](#loader-and-dumper-classes)).
 
 ### `full_load(stream)`, `unsafe_load(stream)`
 
@@ -80,9 +84,7 @@ for example to point a user at the line of a bad setting.
   `ConstructorError` for a duplicate key, which PyYAML's `compose` accepts: a
   document with a duplicate key is not a YAYS document (SPEC §3.2), and
   `compose` accepts exactly the documents `load` does.
-- **Warns and logs** exactly as `safe_load` does for the same input: a
-  scalar's tag is where YAYS decides that `42` is a string, so its casts are
-  reported here too, and so are surrogate pairs.
+- **Warns and logs** exactly as `safe_load` does for the same input.
 
 ### `compose_all(stream, Loader=Loader, *, allow_surrogate_pairs=True)`
 
@@ -109,12 +111,10 @@ The classes of PyYAML's `yaml.nodes`, importable from `yays.nodes` and from
   (`'~'`, `'null'`, `''`); for a `SequenceNode`, a
   list of nodes; for a `MappingNode`, a list of `(key_node, value_node)`
   tuples, in document order.
-- **`tag`**: YAYS's schema, not the core schema (DESIGN.md):
-  `tag:yaml.org,2002:map` and `tag:yaml.org,2002:seq` for collections;
-  `tag:yaml.org,2002:null` for a scalar that loads as `None` (plain `null`,
-  `Null`, `NULL`, `~`, or an empty value); `tag:yaml.org,2002:str` for every
-  other scalar and for every key. PyYAML gives `42` the `int` tag; py-yays
-  gives it `str`.
+- **`tag`**: `tag:yaml.org,2002:` and the node's type, `map`, `seq`, `str`, `int`,
+  `float`, `bool` or `null`, as `safe_load` types it, keys included. PyYAML gives other
+  tags to YAML 1.1 forms (`yes` is a `bool` there and a `str` here). With
+  `Loader=BaseLoader`, every scalar is a `str`.
 - **`style`** (scalars): `None` for plain and empty scalars, `"'"`, `'"'`,
   `"|"` or `">"` otherwise, as PyYAML.
 - **`flow_style`** (collections): `True` for `[...]` and `{...}`, `False` for
@@ -155,7 +155,8 @@ Writes `data` as one YAYS document.
   `encoding` is given, or `None` after writing to `stream`.
 - **Raises** `RepresenterError` for input that cannot be written (see below), and
   `ValueError` for keyword values YAYS cannot honor.
-- **Warns** `CastWarning` once if any value or key was cast, and logs each cast.
+- **Warns** `CastWarning` once if any key was cast (json mode only), and logs each
+  cast.
 
 ### `dump(data, stream=None, Dumper=Dumper, **kwds)`
 
@@ -169,20 +170,24 @@ document. None raises `ValueError`, and more than one `NotImplementedError`
 
 ### Accepted data
 
-| Python type | Written as | Cast reported |
-|-------------|------------|---------------|
-| `str` | string | no |
-| `int` | its decimal string, e.g. `8080` | yes |
-| `float` | `repr(value)`, e.g. `3.14`, `1e+100`, `nan`, `inf`, `-inf` | yes |
-| `bool` | `true` or `false` | yes |
-| `None` | `null` | no |
-| `dict` | mapping | no |
-| `list`, `tuple` | sequence | no |
+| Python type | Written as |
+|-------------|------------|
+| `str` | string |
+| `int` | its decimal digits, e.g. `8080` |
+| `float` | the digits of `repr(value)`, with `.0` where YAML 1.1 needs it: `3.14`, `100.0`, `1.0e+100`; `.nan`, `.inf` and `-.inf` |
+| `bool` | `true` or `false` |
+| `None` | `null` |
+| `dict` | mapping |
+| `list`, `tuple` | sequence |
 
-- Mapping keys may be `str`, `int`, `float` or `bool`. Non-string keys are cast
-  and reported like values. Other keys, including `None`, raise
-  `RepresenterError`, and so do two keys that are equal after casting (`1` and
-  `"1"`).
+- Mapping keys may be `str`, `int`, `float`, `bool` or `None`, and keep their types: `1`
+  is written `1:` and `"1"` is written `'1':`. Other keys raise `RepresenterError`.
+- A string that would load as another type is quoted (`'8080'`, `'true'`), and so is one
+  that YAML 1.1 would type (`'yes'`, `'2026-12-22'`), as in PyYAML.
+- In json mode numbers, booleans and null are JSON's own. A number or boolean key is
+  cast to a string (`"1"`, `"true"`) and reported; two keys that become the same string
+  (`1` and `"1"`) raise `RepresenterError`, and so do a `None` key, infinities and NaN
+  (SPEC §12.6 rules 3 and 8).
 - Any other type (`Decimal`, `datetime`, `bytes`, `set`, custom classes, ...)
   raises `RepresenterError`. So do subclasses of the types above (`OrderedDict`,
   `defaultdict`, `IntEnum`, named tuples, ...), as in PyYAML's `safe_dump`
@@ -200,7 +205,7 @@ PyYAML's keywords, with py-yays's treatment:
 | Keyword | PyYAML default | py-yays |
 |---------|----------------|--------|
 | `default_flow_style` | `False` | yays mode: as PyYAML. `True` writes flow style throughout; `None` writes flow style for collections that hold only scalars. |
-| `default_style` | `None` | yays mode: the preferred scalar style (`'"'`, `"'"`, `'|'`, `'>'`), used where it represents the string exactly. `'>'` writes a folded block scalar, folded at `width`, where one represents the string simply (DESIGN.md, "`default_style='>'` writes folded block scalars"), and a literal one otherwise. |
+| `default_style` | `None` | yays mode: the preferred scalar style (`'"'`, `"'"`, `'|'`, `'>'`), used for strings, where it represents the string exactly; numbers, booleans and null stay plain, so that they keep their types. `'>'` writes a folded block scalar, folded at `width`, where one represents the string simply (DESIGN.md, "`default_style='>'` writes folded block scalars"), and a literal one otherwise. |
 | `canonical` | `None` | Only `None` or `False`. PyYAML's canonical form uses tags and explicit keys. |
 | `indent` | `None` (2) | yays mode: block indentation, as PyYAML. json mode: as `json.dumps` (`None` writes one line). |
 | `width` | `None` (80) | yays mode: the line width for flow collections, as PyYAML: once a line has passed `width` columns, the next entry of a flow collection starts a new line (DESIGN.md, "Flow collections wrap at `width`"). `None`, 0, a negative value, or one of at most twice the indentation, means 80; `float("inf")` never wraps. Plain and quoted scalars are never broken (SPEC §12.5 rule 6); folded block scalars (`default_style='>'`) are folded at `width`. json mode: ignored; its layout follows `indent`. |
@@ -211,14 +216,13 @@ PyYAML's keywords, with py-yays's treatment:
 | `explicit_end` | `None` | yays mode: writes `...`. Not allowed in json mode. |
 | `version` | `None` | Only `None`. YAYS has no directives (SPEC §6.3). |
 | `tags` | `None` | Only `None` or empty. |
-| `sort_keys` | `True` | Default `False`: input order, as SPEC §3.3 recommends, where PyYAML sorts. `True` sorts after casting, so mixed `int` and `str` keys sort as strings. |
+| `sort_keys` | `True` | Default `False`: input order, as SPEC §3.3 recommends, where PyYAML sorts. `True` sorts by the keys' values, or, where Python cannot compare them (`int` and `str`), by the text they are written as. |
 
 py-yays's own keywords:
 
 | Keyword | Default | Meaning |
 |---------|---------|---------|
 | `mode` | `"yays"` | `"yays"` or `"json"` (SPEC §12.5, §12.6). The values follow the spec's mode names. |
-| `quote_typed_strings` | `False` | yays mode: quote strings that YAML 1.2 would read as a boolean, integer or float (`"8080"`, `"true"`), so other YAML tools read them as strings too (SPEC §12.5 rule 4). json mode always quotes them. |
 
 Values outside these limits raise `ValueError`.
 
@@ -226,7 +230,7 @@ Values outside these limits raise `ValueError`.
 
 | Classes | py-yays |
 |---------|--------|
-| `BaseLoader`, `SafeLoader`, `FullLoader`, `Loader`, `UnsafeLoader` | All load YAYS the same way. Constructor: `Loader(stream, *, allow_surrogate_pairs=True)`; methods `check_data()`, `get_data()`, `get_single_data()`, `check_node()`, `get_node()`, `get_single_node()` and `dispose()`, as PyYAML's. A Loader reads its one document once, as data or as a node: then `check_data()` and `check_node()` return `False`, and a second `get_*` call raises `ValueError`. Unlike PyYAML's `BaseLoader`, which loads null as the string `"null"` or `""`, py-yays's loads it as `None`. |
+| `BaseLoader`, `SafeLoader`, `FullLoader`, `Loader`, `UnsafeLoader` | All but `BaseLoader` load YAYS the same way. `BaseLoader` loads every scalar as a `str` with the text it was written with, null and empty values too (`"null"`, `""`), as PyYAML's does, and logs no YAML 1.1 differences; it accepts the same documents, except that `1` and `"1"` in one mapping are an error (SPEC §11.1). Constructor: `Loader(stream, *, allow_surrogate_pairs=True)`; methods `check_data()`, `get_data()`, `get_single_data()`, `check_node()`, `get_node()`, `get_single_node()` and `dispose()`, as PyYAML's. A Loader reads its one document once, as data or as a node: then `check_data()` and `check_node()` return `False`, and a second `get_*` call raises `ValueError`. |
 | `BaseDumper`, `SafeDumper`, `Dumper` | All write YAYS the same way. Constructor: `Dumper(stream, **kwds)`, with the keywords above. |
 | `CBaseLoader`, `CSafeLoader`, `CFullLoader`, `CLoader`, `CUnsafeLoader`, `CBaseDumper`, `CSafeDumper`, `CDumper` | Aliases of the classes above, so `from yaml import CSafeLoader` keeps working. py-yays has no C extension, and `__with_libyaml__` is `False`. |
 
@@ -252,7 +256,7 @@ YAMLError
   a `MarkedYAMLError` subclass: `ScannerError` for malformed
   scalars, escapes, block scalar headers and tabs in indentation; `ParserError`
   for document structure and excluded YAML features; `ConstructorError` for
-  duplicate keys. Catch `YAMLError` or `MarkedYAMLError` to handle them all.
+  duplicate keys and for what Python cannot hold. Catch `YAMLError` or `MarkedYAMLError` to handle them all.
   Messages say which rule was broken.
 - **Dump:** input that cannot be written raises `RepresenterError`.
 - `Mark` has PyYAML's attributes (`name`, `index`, `line`, `column`, `buffer`,
@@ -263,7 +267,7 @@ YAMLError
 
 | Class | Issued |
 |-------|--------|
-| `CastWarning(UserWarning)` | Once per load or dump call that casts at least one value or key. |
+| `CastWarning(UserWarning)` | Once per json-mode dump that casts at least one key to a string. |
 | `SurrogatePairWarning(UserWarning)` | Once per load call that combines at least one surrogate pair. |
 
 Both are attributed to the line that called py-yays. They can be filtered or
@@ -272,20 +276,22 @@ first cast or pair. The message text is not part of the API.
 
 ## Logging
 
-Every cast, every surrogate pair, and every round-trip dump whose settings
+Every scalar that YAML 1.1 reads differently, every cast, every surrogate pair, and every round-trip dump whose settings
 reformat the document is logged at `INFO` on the package's logger, which is
 named after the package: `yays`. The message is for people and may change. The
 details are attributes of the log record:
 
-- `record.cast`, for a cast:
-  - `direction`: `"load"` or `"dump"`;
-  - `position`: `(line, column)`, 1-based, columns counted in code points (load);
-  - `path`: a tuple of the keys and indexes from the root, e.g.
-    `("servers", 0, "port")`; for a cast key, the path of its mapping (dump);
-  - `is_key`: whether a key (rather than a value) was cast;
-  - `value`: the scalar text (load) or the original Python value (dump);
-  - `type`: the type the core schema would have given it, `"bool"`, `"int"`,
-    `"float"` or `"null"` (load), or the original Python type (dump).
+- `record.yaml11`, for a plain scalar that YAML 1.1 reads with another type or value
+  (SPEC §11.3), such as `yes`, `2026-12-22` or `0777`:
+  - `position`: `(line, column)`, 1-based, columns counted in code points;
+  - `text`: the scalar as written;
+  - `yaml11_type`: its YAML 1.1 type, `"bool"`, `"int"`, `"float"`, `"timestamp"`,
+    `"merge"`, `"value"` or `"str"`;
+  - `type`: the type it loaded as, `"str"`, `"int"` or `"float"`.
+- `record.cast`, for a key cast to a string in json mode:
+  - `path`: a tuple of the keys and indexes from the root to its mapping, e.g.
+    `("servers", 0)`;
+  - `key`: the original key, and `type`: its Python type.
 - `record.surrogate_pair`, for a surrogate pair:
   - `position`: of the first `\u`, as above;
   - `escape`: the escape text as written, e.g. `\ud83d\ude00`;
@@ -298,9 +304,9 @@ details are attributes of the log record:
 
 | PyYAML | Why |
 |--------|-----|
-| `add_implicit_resolver`, `add_path_resolver` | Resolving scalars to other types is what YAYS rules out (SPEC §11.1). They raise `NotImplementedError`. |
+| `add_implicit_resolver`, `add_path_resolver` | YAYS has one fixed set of types (SPEC §11.1). They raise `NotImplementedError`. |
 | `YAMLObject`, `YAMLObjectMetaclass` | They work through tags, which YAYS does not have. They do not exist, so a class that derives from `yaml.YAMLObject` fails when it is defined. Instances of other classes are refused on dump like any other unknown type. |
-| `add_constructor`, `add_multi_constructor` | Not supported. Constructors for custom tags could never run, since YAYS has no tags; constructors for standard tags would bring back typed scalars. They raise `NotImplementedError`. |
+| `add_constructor`, `add_multi_constructor` | Not supported. Constructors for custom tags could never run, since YAYS has no tags; constructors for standard tags would change YAYS's types. They raise `NotImplementedError`. |
 | `add_representer`, `add_multi_representer` | Not supported: the dumper writes only the accepted types, so callers convert other values first. They raise `NotImplementedError`. |
 | The same methods on the Loader and Dumper classes: `add_constructor`, `add_multi_constructor`, `add_implicit_resolver`, `add_path_resolver` on the Loaders; `add_representer`, `add_multi_representer`, `add_implicit_resolver`, `add_path_resolver` on the Dumpers | Class methods that raise `NotImplementedError`, as the module-level functions do. |
 | `scan`, `parse`, `emit`, `serialize`, `serialize_all`, and the token and event classes (`ScalarToken`, `ScalarEvent`, ...) | Not supported: py-yays's parser does not produce PyYAML's tokens or events (ARCHITECTURE.md; DESIGN.md, "No extension hooks, and `compose` as the only low-level API"). The functions take PyYAML's arguments and raise `NotImplementedError`; the token and event classes do not exist. `compose` and `compose_all` are supported (see [Composing](#composing)). |
@@ -314,26 +320,25 @@ details are attributes of the log record:
 ruamel.yaml import YAML` to `from yays import YAML`. It loads and dumps YAYS as
 the functions above do, and in round-trip mode keeps comments and styles besides
 (see [Round-trip mode](#round-trip-mode)). Its defaults are those of
-`safe_dump`, not ruamel.yaml's, with three exceptions: the flow style of
-`typ="safe"`, and `allow_unicode` and `quote_typed_strings`, both on in
-round-trip mode (DESIGN.md, "The ruamel.yaml-style `YAML()` uses PyYAML's
-defaults, with three exceptions").
+`safe_dump`, not ruamel.yaml's, with two exceptions: the flow style of
+`typ="safe"`, and `allow_unicode`, on in round-trip mode (DESIGN.md, "The
+ruamel.yaml-style `YAML()` uses PyYAML's defaults, with two exceptions").
 
 ### `YAML(*, typ=None, pure=False, output=None, plug_ins=None)`
 
 - **typ**: `"rt"` (the default, also for `None`), `"safe"`, `"base"`,
   `"unsafe"` or `"full"`, or a non-empty list of them, as ruamel.yaml takes it;
   a list that holds `"rt"` means `"rt"`, as in ruamel.yaml. Every entry of a
-  list must be one of these values. The values other than `"rt"` behave as
-  `"safe"`. Any other value raises `ValueError`, where ruamel.yaml raises
+  list must be one of these values. `"base"` loads every scalar as a string,
+  as `BaseLoader` does, and otherwise the values other than `"rt"` behave as `"safe"`. Any other value raises `ValueError`, where ruamel.yaml raises
   `NotImplementedError` (and accepts unknown entries beside `"rt"`). The
   object's `typ` attribute is the list, as in ruamel.yaml.
 - **pure**: accepted and ignored; py-yays is pure Python.
 - **output**, **plug_ins**: only `None`; anything else raises `ValueError`.
 
 `typ="rt"` keeps comments and styles through a load and dump (see [Round-trip
-mode](#round-trip-mode)); the other `typ` values load plain `dict`, `list` and
-`str` values.
+mode](#round-trip-mode)); the other `typ` values load plain `dict` and
+`list` values.
 
 ### Methods
 
@@ -368,14 +373,14 @@ Attributes, read at each `load` or `dump`:
 | `preserve_quotes` | `None` | Round-trip mode: when true, quoted scalars load as `SingleQuotedScalarString` or `DoubleQuotedScalarString` and are written back in their quotes. |
 | `allow_duplicate_keys` | `False` | Only `False`: a mapping with a duplicate key is not YAYS (SPEC §3.2). |
 | `version` | `None` | Only `None`: YAYS has no `%YAML` directive (SPEC §6.3). |
-| `mode`, `quote_typed_strings`, `allow_surrogate_pairs`, `sort_keys` | `"yays"`, `False` (`True` for `typ="rt"`), `True`, `False` | py-yays's own, as the `safe_dump` and `safe_load` keywords. |
+| `mode`, `allow_surrogate_pairs`, `sort_keys` | `"yays"`, `True`, `False` | py-yays's own, as the `safe_dump` and `safe_load` keywords. |
 
 A setting outside its allowed values raises `ValueError`, naming it: `load`
 checks `allow_duplicate_keys` and `version`; `dump` checks `version`,
 `encoding`, `line_break`, `default_style`, `mode`, `width`, `map_indent`,
 `sequence_indent`, `sequence_dash_offset` and a number assigned to `indent`.
 The other settings (`default_flow_style`, `allow_unicode`, `explicit_start`,
-`explicit_end`, `sort_keys`, `quote_typed_strings`, `allow_surrogate_pairs`,
+`explicit_end`, `sort_keys`, `allow_surrogate_pairs`,
 `preserve_quotes`) are read as true or false, as `safe_dump` and `safe_load`
 read their keywords, and take any value. ruamel.yaml's other
 settings (`canonical`, `top_level_colon_align`, `prefix_colon`,
@@ -420,9 +425,8 @@ a literal one's would. In json mode (`mode = "json"`) the layout is
 data, so a program can load a file, change a value and write it back without
 changing anything else: a document it does not change comes back line for line
 as it was read (DESIGN.md, "Round-trip mode writes back what it did not
-change"). In this mode `allow_unicode` and `quote_typed_strings` default to
-`True`, so non-ASCII text comes back as written and a new or changed string such
-as `"3.10"` keeps its quotes.
+change"). In this mode `allow_unicode` defaults to `True`, so non-ASCII text comes back
+as written.
 
 **What `load` returns.** Mappings load as `yays.comments.CommentedMap` (a
 `dict` subclass) and sequences as `yays.comments.CommentedSeq` (a `list`
@@ -430,8 +434,11 @@ subclass), in document order. Literal and folded block scalars load as
 `yays.scalarstring.LiteralScalarString` and `FoldedScalarString` (`str`
 subclasses); with `preserve_quotes` true, single- and double-quoted scalars and
 keys load as `SingleQuotedScalarString` and `DoubleQuotedScalarString`. Other
-scalars load as `str`, and null as `None`, as everywhere. The values compare
-equal to what `safe_load` returns. ruamel.yaml's module names are kept, so
+scalars load as everywhere, numbers as plain `int` and `float`, without ruamel.yaml's
+`ScalarInt` and `ScalarFloat`. The values compare
+equal to what `safe_load` returns. An unchanged number keeps its text (`0x1F`, `1.10`,
+`+1`), as do `True`, `~` and an unquoted `yes`; a changed one is written by the
+settings. ruamel.yaml's module names are kept, so
 `from ruamel.yaml.comments import CommentedMap` becomes
 `from yays.comments import CommentedMap`.
 
@@ -480,7 +487,9 @@ rewrites keeps the lines around it: see "Settings that win".)
 **Styles kept**: each collection's flow or block style; each block scalar's
 style (`|` or `>`), and for a folded scalar the places its lines were folded,
 while its text is unchanged; each null's spelling (`null`, `~`, `Null`, `NULL`
-or empty); and with `preserve_quotes` each quoted scalar's and quoted key's
+or empty); the text of each number, boolean and null that is a key or an unchanged
+item, also where the value or the flow collection around it changed (`0x1F: a`, and
+`3.10` in `[3.10, 3.11]`); and with `preserve_quotes` each quoted scalar's and quoted key's
 quotes.
 
 A plain or quoted scalar on several lines (SPEC §9.6) loads as its folded text, a
@@ -519,8 +528,7 @@ compact item (`- a: 1`, `- - x`), the `- ` belongs to the item: if another
 entry comes first after an edit, the moved entry's first line is kept with
 spaces in place of the `- `, and the new first entry is written after it.
 
-A changed or new entry is written by the settings (`quote_typed_strings` and
-the others) and the rules above for its comments, at its collection's own
+A changed or new entry is written by the settings and the rules above for its comments, at its collection's own
 indentation as read: a mapping's key column; for a sequence, its `-` column and
 the item column of the item it replaces, or of its first item for a new one. A
 new collection is indented by the settings. New lines take the line break of
@@ -536,7 +544,7 @@ where the document differs from it:
 | `indent()`, `indent`, `map_indent`, `sequence_indent`, `sequence_dash_offset` | the indentation of each block collection indented otherwise, and of the collections in it |
 | `width` | each flow collection with a line longer than `width` (it is wrapped), and each folded scalar folded past it |
 | `default_flow_style` | each collection whose flow or block style is not the one the setting gives it |
-| `default_style` | each key and scalar not in that style, where the style can hold it, in block and flow collections alike; a scalar loaded as a `LiteralScalarString`, `FoldedScalarString` or (with `preserve_quotes`) quoted scalar string keeps the style of its type |
+| `default_style` | each string, key or value, not in that style, where the style can hold it, in block and flow collections alike; a scalar loaded as a `LiteralScalarString`, `FoldedScalarString` or (with `preserve_quotes`) quoted scalar string keeps the style of its type |
 | `explicit_start`, `explicit_end` | the `---` or `...` line: added, or removed with any comment on it |
 | `sort_keys` | each mapping whose keys are out of order: its entries are reordered, each with its own lines |
 | `line_break` | every line break that is not LF |
@@ -555,7 +563,7 @@ When settings change lines the program did not change, one INFO record on the
 that did, named as in the table's first column by their first name (`indent`,
 `width`, ...).
 
-`allow_unicode`, `quote_typed_strings` and `preserve_quotes` shape only changed
+`allow_unicode` and `preserve_quotes` shape only changed
 and new entries. In json mode nothing is written back: the document is written
 as JSON, with LF line breaks and no byte order mark (SPEC §12.6, §12.4 rule 3).
 
