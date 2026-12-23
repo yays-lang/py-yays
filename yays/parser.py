@@ -624,6 +624,14 @@ class Parser:
                 break
             k += 1
         self.ln = k
+        if k < self.end and lines[k].lstrip(" ")[:1] == "\t" and _blank_or_comment(lines[k]):
+            self.error(
+                "a tab in the indentation of a blank or comment line right after a block "
+                "scalar (SPEC §9.4 rule 5)",
+                k,
+                lines[k].index("\t"),
+                ScannerError,
+            )
 
         last = len(body) - 1
         while last >= 0 and body[last] is None:

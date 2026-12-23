@@ -57,6 +57,7 @@ KNOWN_DIFFERENCES = {
     "a: x\x85y": "U+0085 is treated as a line break (YAML 1.1), not content",
     "a:\tb": "tabs as separation after ':' or '-' are rejected",
     "k: a\tb": "tabs inside plain scalars are rejected",
+    "a: x\n\t\nb: y\n": "a tab in a blank line between entries is rejected",
     "[?x]": "'?' followed by a non-space starts an explicit key in flow context",
     '"\\ud83d\\ude00"': "surrogate pairs are not combined (two surrogate code points)",
     "|1\nx\n": "a root indentation indicator is counted from 0, not -1 (rejected)",
