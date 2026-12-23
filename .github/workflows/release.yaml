@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 # Publish a release to PyPI when a version tag (a bare version, such as
-# 0.2.0) is pushed to the upstream repository, after a trial on TestPyPI. Run by hand
+# 0.69.0) is pushed to the upstream repository, after a trial on TestPyPI. Run by hand
 # on develop, it only makes the trial, with a development version. See RELEASING.md.
 name: Release
 

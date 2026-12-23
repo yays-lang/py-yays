@@ -29,14 +29,17 @@ the commits since the tag. A release gathers the development versions before it:
 
 | Commit | Version |
 |---|---|
-| before the first tag | `0.1.0.devN` |
-| tagged `0.1.0` | `0.1.0` |
-| the first and second after it | `0.1.1.dev1`, `0.1.1.dev2` |
-| after one with the line `Sem-Ver: feature` in its message | `0.2.0.dev3` |
-| tagged `0.2.0` | `0.2.0` |
+| before the first tag, whatever that will be | `0.1.0.devN` |
+| tagged `0.69.0`, the first release | `0.69.0` |
+| the first and second after it | `0.69.1.dev1`, `0.69.1.dev2` |
+| after one with the line `Sem-Ver: feature` in its message | `0.70.0.dev3` |
+| tagged `0.70.0` | `0.70.0` |
 
-The development versions after `0.1.0` lead to `0.1.1`, since `0.1.0.dev1` would sort
-before `0.1.0` (PEP 440). A commit whose change needs a minor version has
+The numbers are py-yays's own and do not follow the spec's: 0.69.0 implements YAYS
+`0.1.x`.
+
+The development versions after `0.69.0` lead to `0.69.1`, since `0.69.0.dev1` would sort
+before `0.69.0` (PEP 440). A commit whose change needs a minor version has
 `Sem-Ver: feature` among the last lines of its message; before 1.0 that includes a
 change that breaks the API, since `Sem-Ver: api-break` leads to `1.0.0`. The version of
 an editable install is the one of the commit it was installed at. A copy without git's
@@ -57,12 +60,12 @@ A minor release (`X.Y.0`):
 2. The owner fast-forwards `main` to that commit of `develop`, makes `release/X.Y`
    there, and pushes both upstream.
 3. The owner tags that commit with the version, with no leading `v`, and
-   pushes the tag upstream: `git tag 0.2.0 && git push upstream 0.2.0`.
+   pushes the tag upstream: `git tag 0.70.0 && git push upstream 0.70.0`.
 4. The `Release` workflow tests and builds it, tries it on TestPyPI, and publishes it.
 
 The first topic after it that belongs in `CHANGELOG.md` starts the next section, headed
 `X.Y.Z (in development)`. A topic with `Sem-Ver: feature` changes the heading to the
-minor version (`0.2.0`).
+minor version (`0.70.0`).
 
 A patch release (`X.Y.Z`): the fixes land on `develop` and are copied with `git
 cherry-pick -x` to `release/X.Y` (`yays-project/DEVELOPMENT.md`, "Releases"); a commit
