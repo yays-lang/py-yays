@@ -224,6 +224,38 @@ class TestBlockScalars:
     def test_under_indented_content_is_an_error(self):
         rejects("k: |\n    a\n  b\n", r"unexpected indentation")
 
+    @pytest.mark.parametrize("line", ["\t", " \t", "\t# c", " \t # c", "\n\t"])
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "k: |\n  x\n{}\nn: x",
+            "k: >+\n  x\n{}\n",
+            "k: |2-\n  x\n{}\n...\n",
+            "k: |\n{}\nn: x",
+            "- |\n  x\n{}\n- x",
+            "o:\n  k: |\n    x\n{}\nm: y",
+            " |\n  x\n{}\n",
+        ],
+    )
+    def test_tab_in_the_indentation_after_it_is_an_error(self, text, line):
+        # SPEC §9.4 rule 5: between entries and at the end of the document.
+        error = rejects(text.format(line), r"tab in the indentation .* block scalar")
+        assert error.problem_mark.column == line.rpartition("\n")[2].index("\t")
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("k: |\n  x\n# c\n\t\n\t# d\nn: x", {"k": "x\n", "n": "x"}),
+            ("k: |\n  x\n...\n\t\n\t# d\n", {"k": "x\n"}),
+            ("k: |\n  x\n  \t\n  \t# d\nn: x", {"k": "x\n\t\n\t# d\n", "n": "x"}),
+            ("k: x\n\t\n\t# d\nn: x", {"k": "x", "n": "x"}),
+        ],
+    )
+    def test_tab_elsewhere_after_or_in_it(self, text, expected):
+        # SPEC §9.4 rule 5: after a comment line that ends the scalar, after the
+        # end marker, in the content; and after another scalar (§4.4).
+        assert load(text) == expected
+
     def test_in_compact_mapping(self):
         assert load("- a: |\n    x\n  b: y") == [{"a": "x\n", "b": "y"}]
 

@@ -364,6 +364,10 @@ class TestAfterABlockScalar:
             ("a: 1\n     \n", put("a", TWO), "a: |-\n  x\n  y\n\n"),
             ("- 1\n   \n- 2\n", put(0, TWO), "- |-\n  x\n  y\n\n- 2\n"),
             ("a: |\n  t\nb: 1\n    \nc: 2\n", cut("b"), "a: |\n  t\n\nc: 2\n"),
+            # A line with a tab in its indentation loses it (SPEC §9.4 rule 5).
+            ("a: 1\n\t\n \t\nb: 2\n", put("a", TWO), "a: |-\n  x\n  y\n\n\nb: 2\n"),
+            ("a: 1\n\t# c\n\t\nb: 2\n", put("a", TWO), "a: |-\n  x\n  y\n # c\n\t\nb: 2\n"),
+            ("a: |\n  t\n# b\nb: 1\n\t\nc: 2\n", cut("b"), "a: |\n  t\n\nc: 2\n"),
             # A comment goes left of the scalar's lines: before an entry, at a
             # collection's end and at the document's end.
             ("a: 1\n  # deep\nb: 2\n", put("a", TWO), "a: |-\n  x\n  y\n # deep\nb: 2\n"),
@@ -435,7 +439,7 @@ class TestAfterABlockScalar:
     @pytest.mark.parametrize(
         "text",
         [
-            "a: |\n  x\n\t# c\nb: 1\nz: 1\n",
+            "a: |\n  x\n# c\n\t# d\n\t\nb: 1\nz: 1\n",
             "a: |\n    \n  \nb: 1\nz: 1\n",
             "o:\n  a: |2\n      x\n   # c\nz: 1\n",
         ],
@@ -459,7 +463,7 @@ class TestAfterABlockScalar:
     )
     def test_scalar_at_the_end_without_a_line_break(self, text, edit, expected):
         # With a line after it, its last line would end in a break that the value
-        # does not have (SPEC §9.4 rule 5, §12.4 rule 1).
+        # does not have (SPEC §9.4 rule 4, §12.4 rule 1).
         assert edited(text, edit) == expected
 
     @pytest.mark.parametrize(
@@ -468,6 +472,7 @@ class TestAfterABlockScalar:
             ("a: |\n  x\n...\n\n   \n  # deep\n", "a: |\n  x\n\n\n # deep\n"),
             ("|\n  x\n...\n  # deep\n", "|\n  x\n # deep\n"),
             ("|+\n  x\n...\n\n# c\n", "|+\n  x\n# c\n"),
+            ("a: |\n  x\n...\n\t\n", "a: |\n  x\n\n"),
             # Nothing fits left of content in the first column: the settings write it.
             ("|\nx\n...\n# c\n", "|\n  x\n# c\n"),
             ("|+\n...\n \n# c\n", "''\n \n# c\n"),
