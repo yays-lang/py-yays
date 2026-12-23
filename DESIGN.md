@@ -126,6 +126,8 @@ yays mode therefore:
   double-quoted, with `\t`;
 - quotes strings that contain `?` or start with `:` inside flow collections, where
   PyYAML ends a plain scalar at `?` and rejects a leading `:`;
+- writes an indentation indicator on a block scalar whose text starts with a tab,
+  which libyaml rejects without one;
 - never writes an indentation indicator on a block scalar at the root, where
   PyYAML counts it from 0 rather than −1; such strings are double-quoted;
 - quotes strings that YAML 1.1 gives another type (`'yes'`, `'2026-12-22'`), as PyYAML does (SPEC §12.4 rule 10), and writes `1e+100` as `1.0e+100`, which
