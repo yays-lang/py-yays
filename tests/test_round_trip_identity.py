@@ -76,7 +76,7 @@ def _top_keys(text: str) -> int:
     return len(data) if isinstance(data, dict) and not data.fa.flow_style() else 0
 
 
-WORKFLOWS = [p.read_text(encoding="utf-8") for p in sorted((ROOT / ".github").rglob("*.yml"))]
+WORKFLOWS = [p.read_text(encoding="utf-8") for p in sorted((ROOT / ".github").rglob("*.yaml"))]
 OWN = list(dict.fromkeys(CORPUS + MARKS + UNCHANGED + WORKFLOWS))
 BASE = list(dict.fromkeys(OWN + _spec_examples()))
 RANDOM = _random_documents()
