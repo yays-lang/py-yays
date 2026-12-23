@@ -13,13 +13,25 @@ requires-python = ">=3.12"
 authors = [{ name = "K. Joni Harker" }]
 keywords = ["yaml", "yays", "json", "config", "parser"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Software Development :: Libraries",
     "Topic :: Text Processing :: Markup",
+    "Typing :: Typed",
 ]
+
+[project.urls]
+Repository = "https://github.com/yays-lang/py-yays"
+Documentation = "https://github.com/yays-lang/py-yays/blob/main/USAGE.md"
+Changelog = "https://github.com/yays-lang/py-yays/blob/main/CHANGELOG.md"
+Issues = "https://github.com/yays-lang/py-yays/issues"
+Specification = "https://github.com/yays-lang/yays-spec"
 
 [project.optional-dependencies]
 # PyYAML and ruamel.yaml are used only to cross-check behavior in the tests.

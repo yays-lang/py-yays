@@ -4,8 +4,8 @@ The public API of py-yays: functions, classes, keyword arguments, exceptions,
 warnings and log records, and how each relates to PyYAML. For a task-oriented
 guide, see [USAGE.md](USAGE.md); for the internals, [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Status: in development.** This document describes the code on `develop`; there is
-no release yet. Items marked **Proposed** are implemented as described but may still
+**Status: beta.** This document describes the version it comes with, which implements
+YAYS `0.1.x`. Items marked **Proposed** are implemented as described but may still
 change; they are tracked in `yays-project/py-yays/TODO.md`.
 
 **Import name.** The import package is `yays`. This document writes it as
@@ -632,4 +632,5 @@ line of its text; an end-of-line comment with a line break raises `ValueError`.
 - `warnings(settings=None)`: returns `{}`. PyYAML keeps it from a removed
   warnings setting; py-yays keeps it so calls do not break.
 
-Python 3.12 or later is required (DESIGN.md).
+Python 3.12 or later is required (DESIGN.md). The package has type annotations and a
+`py.typed` marker, so type checkers use them.
