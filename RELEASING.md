@@ -71,8 +71,7 @@ Done by the owner, once:
 
 1. Push `develop` (and `main`, once made) to `yays-lang/py-yays` on GitHub, the
    remote `upstream`. Fork it to the owner's account, add the fork as a remote of
-   its own, and push the topic branches there. The other remotes are described in
-   `yays-project/DEVELOPMENT.md`, "Repositories".
+   its own, and push the topic branches there.
 2. In the upstream repository's settings, create the environment `pypi`.
    Under "Deployment branches and tags", allow only tags matching `[0-9]*`.
    Requiring the owner's approval for it is recommended: an upload cannot be
