@@ -1,6 +1,8 @@
 [build-system]
-requires = ["hatchling>=1.27"]
-build-backend = "hatchling.build"
+# pbr takes the version from the git tags (RELEASING.md, "Versions"); setup.cfg has its
+# options, and MANIFEST.in what the source distribution leaves out.
+requires = ["pbr>=7.1.3", "setuptools>=77"]
+build-backend = "pbr.build"
 
 [project]
 name = "yays"
@@ -38,15 +40,9 @@ Specification = "https://github.com/yays-lang/yays-spec"
 test = ["pytest>=8", "pyyaml>=6", "ruamel.yaml>=0.18"]
 lint = ["ruff>=0.6"]
 
-[tool.hatch.version]
-path = "yays/__init__.py"
-
-[tool.hatch.build.targets.wheel]
+[tool.setuptools]
 packages = ["yays"]
-
-[tool.hatch.build.targets.sdist]
-# The repository's process files are not part of the source distribution.
-exclude = ["/topics", "/CLAUDE.md", "/.github"]
+package-data = { yays = ["py.typed"] }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,0 +1,6 @@
+# What the source distribution holds beside the package: the documents and the tests.
+# The repository's process files are not part of it.
+include *.md COPYING* .gitignore
+exclude CLAUDE.md
+graft tests
+global-exclude *.py[cod]

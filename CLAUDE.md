@@ -27,6 +27,9 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[test,lint]'   # once
   write a string plain only if `schema.can_be_plain` accepts it.
 - Error messages name the rule broken, with its SPEC section.
 - New dump behavior needs a round-trip case in `tests/test_roundtrip.py`.
+- No file holds the version: pbr takes it from the git tags. A commit whose change
+  needs a minor version has `Sem-Ver: feature` in its footer (`RELEASING.md`,
+  "Versions").
 - When writing escapes such as `\u2028` into files through tools, check the file
   afterwards: some tool layers decode `\uXXXX`. In Python source, prefer the
   8-digit `\U00002028` form, which survives.

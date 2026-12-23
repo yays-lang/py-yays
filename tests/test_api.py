@@ -4,11 +4,15 @@
 from __future__ import annotations
 
 import doctest
+import importlib.metadata
 import importlib.resources
 import io
 import json
 import pathlib
 import re
+import shutil
+import subprocess
+import sys
 import warnings
 
 import pytest
@@ -170,7 +174,21 @@ class TestErrors:
 class TestModule:
     def test_attributes(self):
         assert yays.__with_libyaml__ is False
-        assert isinstance(yays.__version__, str)
+
+    def test_version_is_the_installed_one(self):
+        # pbr takes it from the git tags (RELEASING.md, "Versions").
+        try:
+            expected = importlib.metadata.version("yays")
+        except importlib.metadata.PackageNotFoundError:
+            expected = "0+unknown"
+        assert yays.__version__ == expected
+
+    def test_version_when_not_installed(self, tmp_path):
+        shutil.copytree(ROOT / "yays", tmp_path / "yays")
+        # -S leaves out site-packages, where the installed package's metadata is.
+        command = [sys.executable, "-S", "-c", "import yays; print(yays.__version__)"]
+        result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=True)
+        assert result.stdout == "0+unknown\n"
 
     def test_is_typed(self):
         # Type checkers use the annotations only with this marker (PEP 561).
