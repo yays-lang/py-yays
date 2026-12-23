@@ -54,6 +54,14 @@ jobs:
           done
           echo "::error::tag $GITHUB_REF_NAME is not on main or a release/* branch"
           exit 1
+      - name: Check that the changelog's newest section is the tag's
+        run: |
+          # The version comes from the tag, so only this can tell that a tag is mistaken.
+          newest=$(grep -m 1 '^## ' CHANGELOG.md)
+          if [ "$newest" != "## $GITHUB_REF_NAME" ]; then
+            echo "::error::the newest section of CHANGELOG.md is '$newest', not '## $GITHUB_REF_NAME'"
+            exit 1
+          fi
       - name: Install the build tools
         run: python -m pip install build twine
       - name: Build the sdist and wheel

@@ -23,8 +23,8 @@ the owner's fork. CI runs in both; only the upstream publishes.
 
 No file holds the version. [pbr](https://docs.openstack.org/pbr/latest/) takes it from
 git when the package is built or installed: on a commit with a version tag it is the
-tag, and after one it is the next release's version with `.devN`, where `N` counts the
-commits since the tag. A release gathers the development versions before it:
+tag, and after one it is the next release's version with `.devN`, where `N` grows with
+the commits since the tag. A release gathers the development versions before it:
 
 | Commit | Version |
 |---|---|
@@ -38,7 +38,9 @@ The development versions after `0.1.0` lead to `0.1.1`, since `0.1.0.dev1` would
 before `0.1.0` (PEP 440). A commit whose change needs a minor version has
 `Sem-Ver: feature` among the last lines of its message; before 1.0 that includes a
 change that breaks the API, since `Sem-Ver: api-break` leads to `1.0.0`. The version of
-an editable install is the one of the commit it was installed at.
+an editable install is the one of the commit it was installed at. A copy without git's
+history, such as a source archive from GitHub, does not build; a clone and the source
+distribution do.
 
 Development versions are not tagged or published. There are no alpha, beta or
 candidate versions.
@@ -57,7 +59,7 @@ A minor release (`X.Y.0`):
 4. The `Release` workflow tests, builds, checks and publishes it.
 
 The first topic after it that belongs in `CHANGELOG.md` starts the next section, headed
-`X.Y.Z (in development)`.
+`X.Y.Z (in development)`. The topic with `Sem-Ver: feature` changes the heading.
 
 A patch release (`X.Y.Z`): the fixes land on `develop` and are copied with
 `git cherry-pick -x` to `release/X.Y` (`yays-project/DEVELOPMENT.md`,
@@ -68,8 +70,9 @@ upstream. When the newest `release/*` branch was patched, the owner also fast-fo
 brings the tag into `develop`'s history. If the merge conflicts in `CHANGELOG.md`, keep
 the released section below the one in development.
 
-A tag that is not on `main` or a `release/*` branch, or that fails the tests, fails the
-workflow before anything is uploaded. PyPI refuses to replace a version once uploaded: a
+A tag that is not on `main` or a `release/*` branch, that fails the tests, or that is not
+the heading of the newest section of `CHANGELOG.md`, fails the workflow before anything
+is uploaded. The heading guards against a mistaken tag, since the tag makes the version. PyPI refuses to replace a version once uploaded: a
 mistake is fixed with a new version.
 
 ## The workflows
@@ -77,7 +80,7 @@ mistake is fixed with a new version.
 | Workflow | Runs on | Does |
 |---|---|---|
 | `.github/workflows/ci.yml` | every push and pull request, upstream and in forks | `ruff check`, `ruff format --check` and `pytest` on Python 3.12, 3.13 and 3.14 |
-| `.github/workflows/release.yml` | a pushed tag that starts with a digit, upstream only | runs the lint and tests on the tagged commit, on the same Python versions; checks the tag is on `main` or `release/*`; builds the sdist and wheel; `twine check --strict`; checks the tag equals `yays.__version__` in the built wheel; uploads to PyPI by trusted publishing from the `pypi` environment |
+| `.github/workflows/release.yml` | a pushed tag that starts with a digit, upstream only | runs the lint and tests on the tagged commit, on the same Python versions; checks the tag is on `main` or `release/*` and is the newest section of `CHANGELOG.md`; builds the sdist and wheel; `twine check --strict`; checks the tag equals `yays.__version__` in the built wheel; uploads to PyPI by trusted publishing from the `pypi` environment |
 
 No PyPI token is stored: trusted publishing gives the `publish` job a
 short-lived token through GitHub's OpenID Connect.

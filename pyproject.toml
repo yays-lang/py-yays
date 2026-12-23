@@ -1,7 +1,7 @@
 [build-system]
 # pbr takes the version from the git tags (RELEASING.md, "Versions"); setup.cfg has its
 # options, and MANIFEST.in what the source distribution leaves out.
-requires = ["pbr>=7.1", "setuptools>=77"]
+requires = ["pbr>=7.1.3", "setuptools>=77"]
 build-backend = "pbr.build"
 
 [project]
