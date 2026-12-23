@@ -82,7 +82,7 @@ version.
 ## Trying a release
 
 Every release goes to [TestPyPI](https://test.pypi.org/) first, is installed from there
-and used, and goes to PyPI only if that works. To try the same without a release, the
+and used, and goes to PyPI only if that works and the file there is the one built. To try the same without a release, the
 owner runs the `Release` workflow by hand on `develop` (on GitHub, "Actions", "Release",
 "Run workflow"): it uploads the development version to TestPyPI and stops there. The
 first release is worth such a trial, since it also tries the setup below. To look at the
@@ -94,12 +94,17 @@ pip install --index-url https://test.pypi.org/simple/ --pre yays
 
 TestPyPI removes projects and versions from time to time, so nothing may depend on them.
 
+If a run fails after an upload for a reason that has passed, such as an index that was
+down, use "Re-run failed jobs", which uploads the same files. "Re-run all jobs" builds
+new ones, and neither index takes another file for a version it has. If the commit is at
+fault, make a new version.
+
 ## The workflows
 
 | Workflow | Runs on | Does |
 |---|---|---|
 | `.github/workflows/ci.yml` | every push and pull request, upstream and in forks | `ruff check`, `ruff format --check` and `pytest` on Python 3.12, 3.13 and 3.14 |
-| `.github/workflows/release.yml` | a pushed tag that starts with a digit, or by hand, upstream only | runs the lint and tests on the tagged commit, on the same Python versions; checks the tag is on `main` or `release/*` and is the newest section of `CHANGELOG.md`; builds the sdist and wheel; `twine check --strict`; checks the tag equals `yays.__version__` in the built wheel; uploads to TestPyPI from the `testpypi` environment, installs the version from there and uses it; uploads to PyPI from the `pypi` environment. By hand, it leaves out the checks of the tag, and PyPI |
+| `.github/workflows/release.yml` | a pushed tag that starts with a digit, or by hand, upstream only | runs the lint and tests on the commit, on the same Python versions; checks the tag is on `main` or `release/*` and is the newest section of `CHANGELOG.md`; builds the sdist and wheel; `twine check --strict`; checks the tag equals `yays.__version__` in the built wheel; uploads to TestPyPI from the `testpypi` environment, downloads the wheel from there, compares it with the one built and uses it; uploads to PyPI from the `pypi` environment. By hand, it never uploads to PyPI, and without a tag it leaves out the checks of one |
 
 No PyPI token is stored: trusted publishing gives the `testpypi` and
 `publish` jobs a short-lived token through GitHub's OpenID Connect.
@@ -118,7 +123,8 @@ Done by the owner, once:
 
 1. Push `develop` (and `main`, once made) to `yays-lang/py-yays` on GitHub, the
    remote `upstream`. Fork it to the owner's account, add the fork as a remote of
-   its own, and push the topic branches there.
+   its own, and push the topic branches there. `develop` is the default branch, which
+   "Run workflow" and Dependabot need.
 2. In the upstream repository's settings, create the environment `pypi`.
    Under "Deployment branches and tags", allow only tags matching `[0-9]*`.
    Requiring the owner's approval for it is recommended: an upload cannot be

@@ -28,7 +28,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install
         run: python -m pip install -e '.[test,lint]'
-      - name: Lint and test the tagged commit
+      - name: Lint and test the commit
         run: |
           ruff check yays tests
           ruff format --check yays tests
@@ -48,7 +48,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Check that the tag is on main or a release branch
-        if: github.event_name == 'push'
+        if: github.ref_type == 'tag'
         run: |
           # fetch-depth 0 fetched every branch as refs/remotes/origin/*.
           for branch in $(git for-each-ref --format='%(refname)' refs/remotes/origin/main refs/remotes/origin/release/); do
@@ -60,7 +60,7 @@ jobs:
           echo "::error::tag $GITHUB_REF_NAME is not on main or a release/* branch"
           exit 1
       - name: Check that the changelog's newest section is the tag's
-        if: github.event_name == 'push'
+        if: github.ref_type == 'tag'
         run: |
           # The version comes from the tag, so only this can tell that a tag is mistaken.
           newest=$(grep -m 1 '^## ' CHANGELOG.md)
@@ -82,7 +82,7 @@ jobs:
           # -I keeps the checkout off sys.path, so yays is imported from the wheel.
           version=$(/tmp/check/bin/python -I -c 'import yays; print(yays.__version__)')
           echo "version $version"
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$version" != "$GITHUB_REF_NAME" ]; then
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$version" != "$GITHUB_REF_NAME" ]; then
             echo "::error::tag $GITHUB_REF_NAME does not match yays.__version__ $version"
             exit 1
           fi
@@ -112,7 +112,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           repository-url: https://test.pypi.org/legacy/
-          # A run that is started again finds its files there.
+          # A job that is run again finds its files there; the trial compares them.
           skip-existing: true
 
   trial:
@@ -123,20 +123,33 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - name: Install the version from TestPyPI
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - name: Download the version from TestPyPI
         run: |
           # The index can take a minute or two to list a new version.
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            if python -m pip install --no-cache-dir --no-deps --index-url https://test.pypi.org/simple/ "yays==$VERSION"; then
+            if python -m pip download --no-cache-dir --no-deps --only-binary :all: --dest trial/ --index-url https://test.pypi.org/simple/ "yays==$VERSION"; then
               exit 0
             fi
             echo "attempt $attempt failed"
             sleep 20
           done
-          echo "::error::yays $VERSION cannot be installed from TestPyPI"
+          echo "::error::yays $VERSION cannot be downloaded from TestPyPI"
           exit 1
         env:
           VERSION: ${{ needs.build.outputs.version }}
+      - name: Check that it is the wheel that PyPI would get
+        run: |
+          # An earlier run may have left another build of the version there.
+          if ! cmp trial/*.whl dist/*.whl; then
+            echo "::error::TestPyPI has another build of this version (RELEASING.md, 'Trying a release')"
+            exit 1
+          fi
+      - name: Install it
+        run: python -m pip install --no-deps trial/*.whl
       - name: Load and dump with it
         run: |
           python -I - "$VERSION" <<'EOF'
