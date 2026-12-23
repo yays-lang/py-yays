@@ -29,7 +29,7 @@ the commits since the tag. A release gathers the development versions before it:
 
 | Commit | Version |
 |---|---|
-| before the first tag | `0.1.0.devN` |
+| before the first tag, whatever that will be | `0.1.0.devN` |
 | tagged `0.69.0`, the first release | `0.69.0` |
 | the first and second after it | `0.69.1.dev1`, `0.69.1.dev2` |
 | after one with the line `Sem-Ver: feature` in its message | `0.70.0.dev3` |
