@@ -3,9 +3,9 @@
 All notable changes to py-yays. Versions follow [PEP 440](https://peps.python.org/pep-0440/);
 before 1.0, a minor version may change the API.
 
-## 0.1.0b1
+## 0.1.0 (in development)
 
-The first release, a beta. It implements version `0.1.x` of the
+The first release. It implements version `0.1.x` of the
 [YAYS specification](https://github.com/yays-lang/yays-spec).
 
 ### Added

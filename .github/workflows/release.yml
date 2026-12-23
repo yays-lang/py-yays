@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-# Publish a release to PyPI when a version tag (a bare version, such as 0.2.0
-# or 0.2.0b1) is pushed to the upstream repository. See RELEASING.md.
+# Publish a release to PyPI when a version tag (a bare version, such as
+# 0.2.0) is pushed to the upstream repository. See RELEASING.md.
 name: Release
 
 on:
