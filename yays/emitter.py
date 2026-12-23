@@ -218,7 +218,9 @@ class _YaysEmitter:
         if first is None:
             return None
         indicator = ""
-        if body[first].startswith(" ") or any(body[:first]):
+        # libyaml rejects a first line that starts with a tab without an indicator
+        # (SPEC §12.4 rule 10).
+        if body[first][0] in " \t" or any(body[:first]):
             if n < 0:
                 # At the root, YAML 1.2 counts the indicator from indentation -1 and
                 # PyYAML from 0 (SPEC §12.4 rule 10); write double quotes instead.
