@@ -15,6 +15,7 @@ import pytest
 import yays
 from helpers import load, plain, typed
 from test_roundtrip import random_data
+from yays.scalarstring import LiteralScalarString
 
 pytestmark = pytest.mark.filterwarnings("ignore::yays.CastWarning")
 
@@ -218,6 +219,13 @@ class TestRewritten:
             ("a: 1\t# tab\nb: 2\n", ("a",), "9", "a: '9' # tab\nb: 2\n"),
             # New lines take the document's line break; the BOM stays.
             ("\ufeffa: 1   # c\r\nb: 2\r\n", ("b",), "3", "\ufeffa: 1   # c\r\nb: '3'\r\n"),
+            # Text that starts with a tab gets an indicator (SPEC §12.4 rule 10).
+            (
+                "a: >\n  \tx\n  y\nb: 2\n",
+                ("b",),
+                LiteralScalarString("\tz\n"),
+                "a: >\n  \tx\n  y\nb: |2\n  \tz\n",
+            ),
             # An unchanged neighbour keeps its unneeded indicator.
             ("a: |2\n  x\nb: c\n", ("b",), "d", "a: |2\n  x\nb: d\n"),
             # A changed item keeps the sequence's item column.

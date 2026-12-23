@@ -335,7 +335,12 @@ class TestYaysMode:
             "\nlead": "|-\n\n  lead",
             "  lead\nx": "|2-\n    lead\n  x",
             "x\n  \ny": "|-\n  x\n    \n  y",
-            "\t\ntab": "|-\n  \t\n  tab",
+            # libyaml reads a first line that starts with a tab only with an
+            # indicator (SPEC §12.4 rule 10).
+            "\t\ntab": "|2-\n  \t\n  tab",
+            "\tlead\n": "|2\n  \tlead",
+            "\n\tlead\n\n": "|2+\n\n  \tlead\n",
+            "x\n\ty": "|-\n  x\n  \ty",
         }
         for value, written in cases.items():
             out = dump({"k": value})
@@ -352,6 +357,7 @@ class TestYaysMode:
         assert dump("a\nb\n") == "|\n  a\n  b\n"
         assert dump(" a\nb") == '" a\\nb"\n'
         assert load(dump(" a\nb")) == " a\nb"
+        assert dump("\ta\nb") == '"\\ta\\nb"\n'
 
     def test_allow_unicode(self):
         assert dump({"k": "café\xa0"}) == 'k: "caf\\xE9\\_"\n'
