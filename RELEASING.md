@@ -59,21 +59,23 @@ A minor release (`X.Y.0`):
 4. The `Release` workflow tests, builds, checks and publishes it.
 
 The first topic after it that belongs in `CHANGELOG.md` starts the next section, headed
-`X.Y.Z (in development)`. The topic with `Sem-Ver: feature` changes the heading.
+`X.Y.Z (in development)`. A topic with `Sem-Ver: feature` changes the heading to the
+minor version (`0.2.0`).
 
-A patch release (`X.Y.Z`): the fixes land on `develop` and are copied with
-`git cherry-pick -x` to `release/X.Y` (`yays-project/DEVELOPMENT.md`,
-"Releases"); a commit on `release/X.Y` writes its section in `CHANGELOG.md`, which the
-copied commits leave out; the owner tags that commit and pushes the branch and the tag
+A patch release (`X.Y.Z`): the fixes land on `develop` and are copied with `git
+cherry-pick -x` to `release/X.Y` (`yays-project/DEVELOPMENT.md`, "Releases"); a commit
+on `release/X.Y` writes its section in `CHANGELOG.md`, headed `X.Y.Z`, which the copied
+commits leave out; the owner tags that commit and pushes the branch and the tag
 upstream. When the newest `release/*` branch was patched, the owner also fast-forwards
 `main` to it, and the branch is merged back into `develop` by the landing cycle, which
 brings the tag into `develop`'s history. If the merge conflicts in `CHANGELOG.md`, keep
 the released section below the one in development.
 
-A tag that is not on `main` or a `release/*` branch, that fails the tests, or that is not
-the heading of the newest section of `CHANGELOG.md`, fails the workflow before anything
-is uploaded. The heading guards against a mistaken tag, since the tag makes the version. PyPI refuses to replace a version once uploaded: a
-mistake is fixed with a new version.
+A tag that is not on `main` or a `release/*` branch, that fails the tests, or that is
+not the heading of the newest section of `CHANGELOG.md`, fails the workflow before
+anything is uploaded. The heading guards against a mistaken tag, since the tag makes the
+version. PyPI refuses to replace a version once uploaded: a mistake is fixed with a new
+version.
 
 ## The workflows
 
