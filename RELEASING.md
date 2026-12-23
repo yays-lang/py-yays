@@ -84,9 +84,10 @@ version.
 Every release goes to [TestPyPI](https://test.pypi.org/) first, is installed from there
 and used, and goes to PyPI only if that works and the file there is the one built. To
 try the same without a release, the owner runs the `Release` workflow by hand on
-`develop` (on GitHub, "Actions", "Release", "Run workflow"): it uploads the development
-version to TestPyPI and stops there. The first release is worth such a trial, since it
-also tries the setup below. To look at the result:
+`develop` (on GitHub, "Actions", "Release", "Run workflow"), in the upstream repository,
+since a fork skips every job: it uploads the development version to TestPyPI and stops
+there. The first release is worth such a trial, since it also tries the setup below. To
+look at the result:
 
 ```sh
 pip install --index-url https://test.pypi.org/simple/ --pre yays
@@ -129,7 +130,8 @@ Done by the owner, once:
    Under "Deployment branches and tags", allow only tags matching `[0-9]*`.
    Requiring the owner's approval for it is recommended: an upload cannot be
    undone, and the approval is the last check before it. Create `testpypi` too, for the
-   branch `develop` and tags matching `[0-9]*`, with no approval.
+   branch `develop` and tags matching `[0-9]*`, with no approval. These are patterns
+   for file names, not regular expressions: a `+` is itself.
 3. Add a tag ruleset targeting `[0-9]*` that restricts creating, updating and
    deleting those tags, with the owner as the only bypass. The workflow's own
    checks guard against accidents; these settings guard the upload against
