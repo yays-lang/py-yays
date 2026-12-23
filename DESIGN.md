@@ -4,7 +4,7 @@ Why py-yays behaves the way it does, and the implementation-defined behavior the
 specification requires implementations to document. The specification
 (`SPEC.md` in the `yays-spec` repository) is normative.
 
-**Status: in development.** There is no release yet. Decisions are
+**Status: beta.** py-yays implements YAYS `0.1.x`. Decisions are
 recorded here as they are made. Open ones are tracked in
 `yays-project/py-yays/TODO.md`. The other documents are listed in the
 [README](README.md#documentation).

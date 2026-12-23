@@ -24,7 +24,8 @@ A minor release (`X.Y.0`, or a pre-release such as `0.2.0b1`):
 
 1. In a topic that lands on `develop` by the landing cycle, set `__version__`
    in `yays/__init__.py` to the release's version, written as PEP 440 writes it
-   (`0.2.0`, `0.2.0b1`).
+   (`0.2.0`, `0.2.0b1`), and give `CHANGELOG.md` a section for it. The spec version
+   that `README.md`, `API.md`, `DESIGN.md` and `CHANGELOG.md` name is tagged first.
 2. The owner fast-forwards `main` to that commit of `develop` and pushes it
    upstream. For `X.Y.0` the owner also makes `release/X.Y` there and pushes
    it; a pre-release gets no maintenance branch.
@@ -51,14 +52,14 @@ with a new version.
 
 | Workflow | Runs on | Does |
 |---|---|---|
-| `.github/workflows/ci.yml` | every push and pull request, upstream and in forks | `ruff check`, `ruff format --check` and `pytest` on Python 3.12 and 3.13 |
-| `.github/workflows/release.yml` | a pushed tag that starts with a digit, upstream only | runs the lint and tests on the tagged commit; checks the tag is on `main` or `release/*`; builds the sdist and wheel; `twine check --strict`; checks the tag equals `yays.__version__` in the built wheel; uploads to PyPI by trusted publishing from the `pypi` environment |
+| `.github/workflows/ci.yml` | every push and pull request, upstream and in forks | `ruff check`, `ruff format --check` and `pytest` on Python 3.12, 3.13 and 3.14 |
+| `.github/workflows/release.yml` | a pushed tag that starts with a digit, upstream only | runs the lint and tests on the tagged commit, on the same Python versions; checks the tag is on `main` or `release/*`; builds the sdist and wheel; `twine check --strict`; checks the tag equals `yays.__version__` in the built wheel; uploads to PyPI by trusted publishing from the `pypi` environment |
 
 No PyPI token is stored: trusted publishing gives the `publish` job a
 short-lived token through GitHub's OpenID Connect.
 
 Every action is pinned to a commit SHA, with its version as a comment
-(`actions/checkout@<sha> # v4.4.0`), so a moved tag cannot change what runs.
+(`actions/checkout@<sha> # v7.0.1`), so a moved tag cannot change what runs.
 Dependabot (`.github/dependabot.yml`) opens one grouped pull request into
 `develop` each week for the actions and one for the Python test and lint
 dependencies, keeping the pins in that form. Its branches and pull requests

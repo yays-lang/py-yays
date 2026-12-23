@@ -1,14 +1,46 @@
 # py-yays
 
-Python implementation of YAYS (pronounced *yays*, rhymes with *days*), intended as a drop-in replacement for PyYAML and
-ruamel.yaml. YAYS is the strict subset of YAML 1.2 that lines up with JSON, plus
-end-of-line comments. Its specification is in the `yays-spec` repository.
+Python implementation of YAYS (pronounced *yays*, rhymes with *days*), intended as a
+drop-in replacement for PyYAML and ruamel.yaml. YAYS is the strict subset of YAML 1.2
+that lines up with JSON, plus end-of-line comments.
+
+py-yays implements version `0.1.x` of the
+[YAYS specification](https://github.com/yays-lang/yays-spec).
+
+## Install
+
+```sh
+pip install yays
+```
+
+Python 3.12 or later is required. There are no other dependencies.
+
+## Use
+
+Change the import, and keep PyYAML's functions:
+
+```python
+>>> import yays as yaml
+>>> yaml.safe_load("""
+... name: example      # comments are fine
+... port: 8080
+... country: no        # a string, not False
+... """)
+{'name': 'example', 'port': 8080, 'country': 'no'}
+>>> print(yaml.safe_dump({"tags": ["web", "api"], "version": "1.10"}), end="")
+tags:
+- web
+- api
+version: '1.10'
+```
+
+`yays.YAML` is ruamel.yaml's class, and keeps comments when a document is loaded,
+changed and written back.
 
 ## Status
 
-In development. The loader and dumper with PyYAML's functions, `compose`, and
-ruamel.yaml's `YAML` class with comments kept in round trips are on `develop`. There is
-no release yet, so no versions are supported. Python 3.12 or later is required.
+Beta: the API may still change before 1.0. The newest release is the supported one.
+[CHANGELOG.md](https://github.com/yays-lang/py-yays/blob/main/CHANGELOG.md) lists what changed.
 
 ## Differences from PyYAML
 
@@ -18,20 +50,20 @@ load as strings, as in YAML 1.2. PyYAML gives them other types, so py-yays logs 
 one at `INFO`.
 
 Documents outside the YAYS subset (anchors, tags, multiple documents, ...) are
-rejected, and the dumper accepts fewer types. [USAGE.md](USAGE.md#migrating-from-pyyaml)
-lists every difference.
+rejected, and the dumper accepts fewer types.
+[USAGE.md](https://github.com/yays-lang/py-yays/blob/main/USAGE.md#migrating-from-pyyaml) lists every
+difference.
 
 ## Documentation
 
 | Document | Contents |
 |----------|----------|
-| [USAGE.md](USAGE.md) | Guide: loading, dumping, JSON, migrating from PyYAML. |
-| [API.md](API.md) | Reference: public functions, classes, keywords, exceptions, warnings, log records. |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Internals, for contributors: pipeline, modules, where each rule is enforced. |
-| [DESIGN.md](DESIGN.md) | Goals, decisions and their reasons, implementation-defined behavior. |
-| [RELEASING.md](RELEASING.md) | For maintainers: where branches live, making a release, the CI and release workflows. |
-
-They describe the code on `develop`, which may still change until the first release.
+| [USAGE.md](https://github.com/yays-lang/py-yays/blob/main/USAGE.md) | Guide: loading, dumping, JSON, migrating from PyYAML. |
+| [API.md](https://github.com/yays-lang/py-yays/blob/main/API.md) | Reference: public functions, classes, keywords, exceptions, warnings, log records. |
+| [CHANGELOG.md](https://github.com/yays-lang/py-yays/blob/main/CHANGELOG.md) | Changes in each release. |
+| [ARCHITECTURE.md](https://github.com/yays-lang/py-yays/blob/main/ARCHITECTURE.md) | Internals, for contributors: pipeline, modules, where each rule is enforced. |
+| [DESIGN.md](https://github.com/yays-lang/py-yays/blob/main/DESIGN.md) | Goals, decisions and their reasons, implementation-defined behavior. |
+| [RELEASING.md](https://github.com/yays-lang/py-yays/blob/main/RELEASING.md) | For maintainers: where branches live, making a release, the CI and release workflows. |
 
 ## Development
 

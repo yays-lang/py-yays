@@ -4,7 +4,7 @@ How py-yays is put together, for contributors. [API.md](API.md) describes what
 users see, [DESIGN.md](DESIGN.md) why it behaves that way, and the specification
 (`SPEC.md` in the `yays-spec` repository) what the format is.
 
-**Status: in development.** The code under `yays/` follows this structure;
+**Status: beta.** The code under `yays/` follows this structure;
 keep this document current as it changes.
 
 ## Overview
