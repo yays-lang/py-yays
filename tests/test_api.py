@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import doctest
+import importlib.resources
 import io
 import json
 import pathlib
@@ -37,6 +38,8 @@ DUMPERS = [
     yays.CSafeDumper,
     yays.CDumper,
 ]
+
+ROOT = pathlib.Path(__file__).parent.parent
 
 pytestmark = pytest.mark.filterwarnings("ignore::yays.CastWarning")
 
@@ -169,6 +172,10 @@ class TestModule:
         assert yays.__with_libyaml__ is False
         assert isinstance(yays.__version__, str)
 
+    def test_is_typed(self):
+        # Type checkers use the annotations only with this marker (PEP 561).
+        assert importlib.resources.files(yays).joinpath("py.typed").is_file()
+
     @pytest.mark.parametrize("name", ["add_implicit_resolver", "add_path_resolver"])
     def test_resolvers_are_not_supported(self, name):
         with pytest.raises(NotImplementedError, match="not supported"):
@@ -189,18 +196,26 @@ class TestModule:
             assert hasattr(yays, name), name
 
 
-def test_usage_examples():
-    """The ``>>>`` examples in USAGE.md run as written."""
-    path = pathlib.Path(__file__).parent.parent / "USAGE.md"
+@pytest.mark.parametrize(("name", "examples"), [("USAGE.md", 5), ("README.md", 2)])
+def test_document_examples(name, examples):
+    """The ``>>>`` examples in USAGE.md and README.md run as written."""
+    path = ROOT / name
     # Blank out the code fences so they are not read as expected output.
     text = re.sub(r"^```.*$", "", path.read_text(encoding="utf-8"), flags=re.MULTILINE)
-    test = doctest.DocTestParser().get_doctest(text, {"yaml": yays}, "USAGE.md", str(path), 0)
+    test = doctest.DocTestParser().get_doctest(text, {"yaml": yays}, name, str(path), 0)
     runner = doctest.DocTestRunner(optionflags=doctest.ELLIPSIS)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", yays.CastWarning)
         result = runner.run(test)
-    assert result.attempted >= 5
+    assert result.attempted >= examples
     assert result.failed == 0
+
+
+def test_readme_links_work_on_pypi():
+    """PyPI shows README.md, where a relative link leads nowhere."""
+    targets = re.findall(r"\]\(([^)]+)\)", (ROOT / "README.md").read_text(encoding="utf-8"))
+    assert targets
+    assert [target for target in targets if not target.startswith("https://")] == []
 
 
 def test_loads_json():
