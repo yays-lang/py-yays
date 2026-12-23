@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import doctest
+import importlib.metadata
 import importlib.resources
 import io
 import json
@@ -170,7 +171,14 @@ class TestErrors:
 class TestModule:
     def test_attributes(self):
         assert yays.__with_libyaml__ is False
-        assert isinstance(yays.__version__, str)
+
+    def test_version_is_the_installed_one(self):
+        # pbr takes it from the git tags (RELEASING.md, "Versions").
+        try:
+            expected = importlib.metadata.version("yays")
+        except importlib.metadata.PackageNotFoundError:
+            expected = "0+unknown"
+        assert yays.__version__ == expected
 
     def test_is_typed(self):
         # Type checkers use the annotations only with this marker (PEP 561).
