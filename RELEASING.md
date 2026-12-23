@@ -13,10 +13,10 @@ released, maintenance branches, cherry-picks) is in
 
 ## Where branches live
 
-The upstream repository, `yays-lang/py-yays` on GitHub, holds only `develop`,
-`main` and the `release/<X.Y>` maintenance branches, and the version tags. Every
-other branch (topics, candidates, work in progress) lives in the owner's fork.
-CI runs in both; only the upstream publishes.
+The upstream repository, `yays-lang/py-yays` on GitHub (the remote `upstream`),
+holds only `develop`, `main` and the `release/<X.Y>` maintenance branches, and the
+version tags. Every other branch (topics, candidates, work in progress) lives in
+the owner's fork. CI runs in both; only the upstream publishes.
 
 ## Making a release
 
@@ -69,9 +69,10 @@ live upstream on GitHub, outside the workspace's branch rule
 
 Done by the owner, once:
 
-1. Create `yays-lang/py-yays` on GitHub and push `develop` (and `main`, once
-   made) to it; fork it to the owner's account and push the topic branches
-   there. Locally, name the remotes, for example `upstream` and `fork`.
+1. Push `develop` (and `main`, once made) to `yays-lang/py-yays` on GitHub, the
+   remote `upstream`. Fork it to the owner's account, add the fork as a remote of
+   its own, and push the topic branches there. The other remotes are described in
+   `yays-project/DEVELOPMENT.md`, "Repositories".
 2. In the upstream repository's settings, create the environment `pypi`.
    Under "Deployment branches and tags", allow only tags matching `[0-9]*`.
    Requiring the owner's approval for it is recommended: an upload cannot be
