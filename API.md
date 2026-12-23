@@ -627,7 +627,8 @@ line of its text; an end-of-line comment with a line break raises `ValueError`.
 
 ## Module attributes
 
-- `__version__`: py-yays's version.
+- `__version__`: py-yays's version, as installed; `"0+unknown"` in a checkout that is
+  not installed.
 - `__with_libyaml__`: always `False`.
 - `warnings(settings=None)`: returns `{}`. PyYAML keeps it from a removed
   warnings setting; py-yays keeps it so calls do not break.

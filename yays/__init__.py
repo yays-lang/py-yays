@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 from collections.abc import Iterable, Iterator
+from importlib import metadata as _metadata
 from typing import IO, Any, NoReturn
 
 from . import comments as comments
@@ -47,7 +48,11 @@ from .reporting import CastWarning, SurrogatePairWarning
 from .ruamel_compat import YAML
 from .unsupported import refuse
 
-__version__ = "0.1.0.dev0"
+try:
+    # pbr writes it into the package's metadata from the git tags.
+    __version__ = _metadata.version("yays")
+except _metadata.PackageNotFoundError:  # not installed, as in a plain checkout
+    __version__ = "0+unknown"
 __with_libyaml__ = False
 
 __all__ = [
