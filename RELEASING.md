@@ -22,10 +22,11 @@ the owner's fork. CI runs in both; only the upstream publishes.
 ## Versions
 
 `develop` carries a development version, `X.Y.Z.devN` as PEP 440 writes it, where
-`X.Y.Z` is the next release and `N` counts up from 0 until then. After `0.1.0` that is
-`0.1.1.dev0`, and it becomes `0.2.0.dev0` when `develop` takes a change that needs a
-minor version. A release gathers the development versions before it, and so does its
-section of `CHANGELOG.md`, headed `X.Y.Z (in development)` until the release.
+`X.Y.Z` is the next release and `N` counts up from 0 until then, when the owner says
+so. After `0.1.0` that is `0.1.1.dev0`, and it becomes `0.2.0.dev0` when `develop` takes
+a change that needs a minor version. A release gathers the development versions before
+it, and so does its section of `CHANGELOG.md`, headed `X.Y.Z (in development)` until the
+release; the heading changes with the version.
 
 Development versions are not tagged or published. There are no alpha, beta or
 candidate versions.
@@ -48,12 +49,13 @@ A minor release (`X.Y.0`):
 
 A patch release (`X.Y.Z`): the fixes land on `develop` and are copied with
 `git cherry-pick -x` to `release/X.Y` (`yays-project/DEVELOPMENT.md`,
-"Releases"); a commit on `release/X.Y` sets `__version__` to `X.Y.Z` and completes its
-section in `CHANGELOG.md`; the owner tags that commit and pushes the branch and the tag
+"Releases"); a commit on `release/X.Y` sets `__version__` to `X.Y.Z` and writes its
+section in `CHANGELOG.md`, which the copied commits leave out; the owner tags that commit and pushes the branch and the tag
 upstream. When the newest `release/*` branch was patched, the owner also fast-forwards
 `main` to it, and the branch is merged back into `develop` by the landing cycle. The
-merge conflicts on `__version__`: keep `develop`'s, or the next one (`0.1.2.dev0`) if
-the release was the version that `develop` was leading to.
+merge conflicts on `__version__` and `CHANGELOG.md`: keep `develop`'s version, or the
+next one (`0.1.2.dev0`) if the release was the version that `develop` was leading to,
+and keep the released section below the one in development.
 
 A tag that is not on `main` or a `release/*` branch, that fails the tests, or
 that differs from `__version__`, fails the workflow before anything is
