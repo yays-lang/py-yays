@@ -9,6 +9,7 @@ released, maintenance branches, cherry-picks) is in
 - [Where branches live](#where-branches-live)
 - [Versions](#versions)
 - [Making a release](#making-a-release)
+- [Trying a release](#trying-a-release)
 - [The workflows](#the-workflows)
 - [One-time setup](#one-time-setup)
 
@@ -42,7 +43,8 @@ an editable install is the one of the commit it was installed at. A copy without
 history, such as a source archive from GitHub, does not build; a clone and the source
 distribution do.
 
-Development versions are not tagged or published. There are no alpha, beta or
+Development versions are not tagged, and go to TestPyPI only, by a
+[trial](#trying-a-release). There are no alpha, beta or
 candidate versions.
 
 ## Making a release
@@ -56,7 +58,7 @@ A minor release (`X.Y.0`):
    there, and pushes both upstream.
 3. The owner tags that commit with the version, with no leading `v`, and
    pushes the tag upstream: `git tag 0.2.0 && git push upstream 0.2.0`.
-4. The `Release` workflow tests, builds, checks and publishes it.
+4. The `Release` workflow tests and builds it, tries it on TestPyPI, and publishes it.
 
 The first topic after it that belongs in `CHANGELOG.md` starts the next section, headed
 `X.Y.Z (in development)`. A topic with `Sem-Ver: feature` changes the heading to the
@@ -77,15 +79,30 @@ anything is uploaded. The heading guards against a mistaken tag, since the tag m
 version. PyPI refuses to replace a version once uploaded: a mistake is fixed with a new
 version.
 
+## Trying a release
+
+Every release goes to [TestPyPI](https://test.pypi.org/) first, is installed from there
+and used, and goes to PyPI only if that works. To try the same without a release, the
+owner runs the `Release` workflow by hand on `develop` (on GitHub, "Actions", "Release",
+"Run workflow"): it uploads the development version to TestPyPI and stops there. The
+first release is worth such a trial, since it also tries the setup below. To look at the
+result:
+
+```sh
+pip install --index-url https://test.pypi.org/simple/ --pre yays
+```
+
+TestPyPI removes projects and versions from time to time, so nothing may depend on them.
+
 ## The workflows
 
 | Workflow | Runs on | Does |
 |---|---|---|
 | `.github/workflows/ci.yml` | every push and pull request, upstream and in forks | `ruff check`, `ruff format --check` and `pytest` on Python 3.12, 3.13 and 3.14 |
-| `.github/workflows/release.yml` | a pushed tag that starts with a digit, upstream only | runs the lint and tests on the tagged commit, on the same Python versions; checks the tag is on `main` or `release/*` and is the newest section of `CHANGELOG.md`; builds the sdist and wheel; `twine check --strict`; checks the tag equals `yays.__version__` in the built wheel; uploads to PyPI by trusted publishing from the `pypi` environment |
+| `.github/workflows/release.yml` | a pushed tag that starts with a digit, or by hand, upstream only | runs the lint and tests on the tagged commit, on the same Python versions; checks the tag is on `main` or `release/*` and is the newest section of `CHANGELOG.md`; builds the sdist and wheel; `twine check --strict`; checks the tag equals `yays.__version__` in the built wheel; uploads to TestPyPI from the `testpypi` environment, installs the version from there and uses it; uploads to PyPI from the `pypi` environment. By hand, it leaves out the checks of the tag, and PyPI |
 
-No PyPI token is stored: trusted publishing gives the `publish` job a
-short-lived token through GitHub's OpenID Connect.
+No PyPI token is stored: trusted publishing gives the `testpypi` and
+`publish` jobs a short-lived token through GitHub's OpenID Connect.
 
 Every action is pinned to a commit SHA, with its version as a comment
 (`actions/checkout@<sha> # v7.0.1`), so a moved tag cannot change what runs.
@@ -105,11 +122,13 @@ Done by the owner, once:
 2. In the upstream repository's settings, create the environment `pypi`.
    Under "Deployment branches and tags", allow only tags matching `[0-9]*`.
    Requiring the owner's approval for it is recommended: an upload cannot be
-   undone, and the approval is the last check before it.
+   undone, and the approval is the last check before it. Create `testpypi` too, for the
+   branch `develop` and tags matching `[0-9]*`, with no approval.
 3. Add a tag ruleset targeting `[0-9]*` that restricts creating, updating and
    deleting those tags, with the owner as the only bypass. The workflow's own
    checks guard against accidents; these settings guard the upload against
    anyone else with write access, since a workflow file can be edited.
 4. On PyPI, add a pending trusted publisher for the project `yays`: owner
    `yays-lang`, repository `py-yays`, workflow `release.yml`, environment
-   `pypi`. The first tagged release then creates the project.
+   `pypi`. The first tagged release then creates the project. On TestPyPI, which has
+   its own accounts, add the same with the environment `testpypi`.

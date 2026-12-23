@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 # Publish a release to PyPI when a version tag (a bare version, such as
-# 0.2.0) is pushed to the upstream repository. See RELEASING.md.
+# 0.2.0) is pushed to the upstream repository, after a trial on TestPyPI. Run by hand
+# on develop, it only makes the trial, with a development version. See RELEASING.md.
 name: Release
 
 on:
   push:
     tags:
       - "[0-9]*"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -36,6 +38,8 @@ jobs:
     needs: test
     if: github.repository == 'yays-lang/py-yays'
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,6 +48,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Check that the tag is on main or a release branch
+        if: github.event_name == 'push'
         run: |
           # fetch-depth 0 fetched every branch as refs/remotes/origin/*.
           for branch in $(git for-each-ref --format='%(refname)' refs/remotes/origin/main refs/remotes/origin/release/); do
@@ -55,6 +60,7 @@ jobs:
           echo "::error::tag $GITHUB_REF_NAME is not on main or a release/* branch"
           exit 1
       - name: Check that the changelog's newest section is the tag's
+        if: github.event_name == 'push'
         run: |
           # The version comes from the tag, so only this can tell that a tag is mistaken.
           newest=$(grep -m 1 '^## ' CHANGELOG.md)
@@ -68,21 +74,19 @@ jobs:
         run: python -m build
       - name: Check the distributions
         run: twine check --strict dist/*
-      - name: Check that the tag matches the package version
+      - name: Check the wheel's version
+        id: version
         run: |
           python -m venv /tmp/check
           /tmp/check/bin/pip install dist/*.whl
           # -I keeps the checkout off sys.path, so yays is imported from the wheel.
-          /tmp/check/bin/python -I - "$GITHUB_REF_NAME" <<'EOF'
-          import sys
-
-          import yays
-
-          tag, version = sys.argv[1], yays.__version__
-          if tag != version:
-              sys.exit(f"tag {tag!r} does not match yays.__version__ {version!r}")
-          print(f"version {version}")
-          EOF
+          version=$(/tmp/check/bin/python -I -c 'import yays; print(yays.__version__)')
+          echo "version $version"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match yays.__version__ $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
         env:
           PIP_DISABLE_PIP_VERSION_CHECK: "1"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -91,9 +95,66 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  publish:
+  testpypi:
     needs: build
     if: github.repository == 'yays-lang/py-yays'
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/yays/${{ needs.build.outputs.version }}/
+    permissions:
+      id-token: write  # trusted publishing, as for PyPI
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          # A run that is started again finds its files there.
+          skip-existing: true
+
+  trial:
+    needs: [build, testpypi]
+    if: github.repository == 'yays-lang/py-yays'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install the version from TestPyPI
+        run: |
+          # The index can take a minute or two to list a new version.
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if python -m pip install --no-cache-dir --no-deps --index-url https://test.pypi.org/simple/ "yays==$VERSION"; then
+              exit 0
+            fi
+            echo "attempt $attempt failed"
+            sleep 20
+          done
+          echo "::error::yays $VERSION cannot be installed from TestPyPI"
+          exit 1
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+      - name: Load and dump with it
+        run: |
+          python -I - "$VERSION" <<'EOF'
+          import sys
+
+          import yays
+
+          assert yays.__version__ == sys.argv[1], yays.__version__
+          data = {"name": "example", "ports": [80, 443], "text": "a\nb\n", "none": None}
+          assert yays.safe_load(yays.safe_dump(data)) == data
+          EOF
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+
+  publish:
+    needs: trial
+    # A run by hand is only a trial.
+    if: github.repository == 'yays-lang/py-yays' && github.event_name == 'push'
     runs-on: ubuntu-latest
     environment:
       name: pypi
