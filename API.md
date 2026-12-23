@@ -618,11 +618,11 @@ YAYS (SPEC §12): a style that cannot represent a changed value is replaced by
 one that can, a comment is always written after whitespace (SPEC §5), and a
 comment or blank line that comes to stand right after a block scalar is written
 where it cannot be read as part of it: a comment line goes left of the scalar's
-lines, a blank line loses its spaces if they reach past the scalar's indentation,
-and no blank lines are written after a keep (`|+`, `>+`) scalar. A block scalar
-that ends the document without a final line break is written by the settings once a
-line follows it, since its last line would gain a break that its value does not
-have; so is a moved entry that holds it. A comment given to a method is one line per
+lines, a blank line loses its whitespace if it reaches past the scalar's indentation
+or has a tab (SPEC §9.4 rule 5), and no blank lines are written after a keep (`|+`,
+`>+`) scalar. A block scalar that ends the document without a final line break is
+written by the settings once a line follows it, since its last line would gain a break
+that its value does not have; so is a moved entry that holds it. A comment given to a method is one line per
 line of its text; an end-of-line comment with a line break raises `ValueError`.
 
 ## Module attributes

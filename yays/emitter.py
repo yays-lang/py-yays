@@ -545,8 +545,8 @@ class _YaysEmitter:
         """Write comment and blank lines of the document (and what follows its root)
         as read, except right after a block scalar that they did not follow there,
         where they must not be read as part of it: no blank lines after a keep
-        scalar, none longer than its indentation, and the first comment line left of
-        its lines (API.md, "Dumping")."""
+        scalar, none longer than its indentation or with a tab (SPEC §9.4 rule 5), and
+        the first comment line left of its lines (API.md, "Dumping")."""
         assert self.doc is not None
         for number in numbers:
             line = self.doc.raw[number]
@@ -562,7 +562,7 @@ class _YaysEmitter:
                     line = " " * column + comment + line[len(text) :]
                 elif block.keep:
                     continue
-                elif len(text) > block.column:
+                elif len(text) > block.column or "\t" in text:
                     line = line[len(text) :]
             out.append(_Raw(line))
             if block is not None and not comment:
