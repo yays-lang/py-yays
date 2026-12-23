@@ -231,7 +231,7 @@ class TestBlockScalars:
             "k: |\n  x\n{}\nn: x",
             "k: >+\n  x\n{}\n",
             "k: |2-\n  x\n{}\n...\n",
-            "k: |\n{}\nn: x",
+            "o:\n  k: |\n{}\n  n: x",
             "- |\n  x\n{}\n- x",
             "o:\n  k: |\n    x\n{}\nm: y",
             " |\n  x\n{}\n",
@@ -248,6 +248,7 @@ class TestBlockScalars:
             ("k: |\n  x\n# c\n\t\n\t# d\nn: x", {"k": "x\n", "n": "x"}),
             ("k: |\n  x\n...\n\t\n\t# d\n", {"k": "x\n"}),
             ("k: |\n  x\n  \t\n  \t# d\nn: x", {"k": "x\n\t\n\t# d\n", "n": "x"}),
+            ("k: |\n \t\nn: x", {"k": "\t\n", "n": "x"}),
             ("k: x\n\t\n\t# d\nn: x", {"k": "x", "n": "x"}),
         ],
     )
